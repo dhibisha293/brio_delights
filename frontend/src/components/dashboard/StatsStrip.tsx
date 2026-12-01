@@ -147,7 +147,13 @@ export default function StatsStrip({
         <div className="stat-value" data-count={expenses} data-prefix="₹">
           {expensesStr}
         </div>
-        <div className="stat-note">This month, estimated</div>
+        <div className="stat-note">
+          {profitPeriod === "today"
+            ? "Today, estimated"
+            : profitPeriod === "month"
+              ? "This month, estimated"
+              : "Overall, estimated"}
+        </div>
       </div>
 
       <div className="stat profit" role="listitem">
