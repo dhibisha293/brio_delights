@@ -516,25 +516,57 @@ function RecipeForm({
               ingredients.map((item, index) => (
                 <div key={index} className="flex flex-col sm:flex-row gap-3 items-start sm:items-center rounded-xl bg-lav-50/50 p-3 ring-1 ring-lav-200/50 transition-colors focus-within:ring-lav-300 hover:bg-lav-50">
                   <div className="w-full sm:flex-1">
-                    <select
+                    <input
                       required
-                      value={item.ingredient_id}
-                      onChange={(e) => handleIngredientSelect(index, e.target.value)}
+                      type="text"
+                      list="cake-ingredient-suggestions"
+                      placeholder="Type or select ingredient (e.g. All-Purpose Flour)..."
+                      value={
+                        pantryItems.find((p) => p.id === item.ingredient_id)?.name ??
+                        item.ingredient_id
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const match = pantryItems.find(
+                          (p) => p.name.toLowerCase() === val.trim().toLowerCase()
+                        );
+                        handleIngredientSelect(index, match ? match.id : val);
+                      }}
                       className="w-full rounded-lg border-none bg-white px-3 py-2 text-sm shadow-sm outline-none ring-1 ring-lav-200 focus:ring-2 focus:ring-lav-400"
-                    >
-                      <option value="" disabled>Select Pantry Item...</option>
-                      {item.ingredient_id && !getAvailablePantryItems(index).find(p => p.id === item.ingredient_id) && (
-                        // Include the currently selected item even if it's filtered out for others
-                        <option value={item.ingredient_id}>
-                          {pantryItems.find(p => p.id === item.ingredient_id)?.name || "Unknown Item"}
-                        </option>
-                      )}
+                    />
+                    <datalist id="cake-ingredient-suggestions">
                       {getAvailablePantryItems(index).map((pantryItem) => (
-                        <option key={pantryItem.id} value={pantryItem.id}>
-                          {pantryItem.name} ({pantryItem.current_stock} {pantryItem.unit} in stock)
+                        <option key={pantryItem.id} value={pantryItem.name}>
+                          {pantryItem.current_stock} {pantryItem.unit} in stock
                         </option>
                       ))}
-                    </select>
+                      {[
+                        "All-Purpose Flour",
+                        "Caster Sugar",
+                        "Unsalted Butter",
+                        "Eggs",
+                        "Baking Powder",
+                        "Baking Soda",
+                        "Vanilla Extract",
+                        "Cocoa Powder",
+                        "Heavy Cream",
+                        "Milk",
+                        "Dark Chocolate",
+                        "Cream Cheese",
+                        "Powdered Sugar",
+                        "Cornstarch",
+                        "Salt",
+                      ]
+                        .filter(
+                          (name) =>
+                            !pantryItems.some(
+                              (p) => p.name.toLowerCase() === name.toLowerCase()
+                            )
+                        )
+                        .map((name) => (
+                          <option key={name} value={name} />
+                        ))}
+                    </datalist>
                   </div>
                   <div className="flex w-full sm:w-auto gap-2">
                     <input
