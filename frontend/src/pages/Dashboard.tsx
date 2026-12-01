@@ -8,9 +8,19 @@ import {
   CakeChart,
 } from "../components/dashboard";
 
+export type ProfitPeriod = "today" | "month" | "overall";
+
+function getLocalDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export default function Dashboard() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [pantryItems, setPantryItems] = useState<PantryItem[]>([]);
+  const [profitPeriod, setProfitPeriod] = useState<ProfitPeriod>("month");
   useEffect(() => {
     Promise.all([
       listOrders().catch((err) => {
@@ -27,17 +37,33 @@ export default function Dashboard() {
     });
   }, []);
 
-  const totalSales = orders.reduce((acc, order) => {
+  const now = new Date();
+  const todayKey = getLocalDateKey(now);
+  const monthKey = todayKey.slice(0, 7);
+
+  const matchesPeriod = (dateStr: string | null | undefined) => {
+    if (profitPeriod === "overall") return true;
+    if (!dateStr) return false;
+    const key = dateStr.slice(0, 10);
+    return profitPeriod === "today" ? key === todayKey : key.startsWith(monthKey);
+  };
+
+  const filteredOrders = orders.filter((order) =>
+    matchesPeriod(order.order_date || order.created_at)
+  );
+
+  const totalSales = filteredOrders.reduce((acc, order) => {
     if (order.status === "Pending" && order.payment_status === "Not Paid") return acc;
     return acc + order.price;
   }, 0);
 
-  const pendingCount = orders.filter((o) => o.status === "Pending").length;
-  const completedCount = orders.filter((o) => o.status === "Completed").length;
-  const totalOrders = orders.length;
+  const pendingCount = filteredOrders.filter((o) => o.status === "Pending").length;
+  const completedCount = filteredOrders.filter((o) => o.status === "Completed").length;
+  const totalOrders = filteredOrders.length;
 
   const pantryExpenses = pantryItems.reduce((acc, item) => acc + (item.cost || 0), 0);
-  const expenses = pantryExpenses > 0 ? pantryExpenses : 430;
+  const baseExpenses = pantryExpenses > 0 ? pantryExpenses : 430;
+  const expenses = profitPeriod === "today" ? 0 : baseExpenses;
   const profit = Math.max(0, totalSales - expenses);
 
   return (
@@ -55,11 +81,13 @@ export default function Dashboard() {
             totalSales={totalSales}
             expenses={expenses}
             profit={profit}
+            profitPeriod={profitPeriod}
+            onProfitPeriodChange={setProfitPeriod}
           />
         </section>
 
         <div className="lower">
-          <BestSellers orders={orders} />
+          <BestSellers orders={filteredOrders} />
           <OrdersRing
             totalOrders={totalOrders}
             completedCount={completedCount}
@@ -68,7 +96,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <CakeChart orders={orders} />
+      <CakeChart orders={filteredOrders} />
     </div>
   );
 }

@@ -290,3 +290,136 @@ export function askAI(message: string) {
     body: JSON.stringify({ message }),
   });
 }
+
+
+// -----------------------------------------------------------------------------
+// CUSTOMERS MODULE
+// -----------------------------------------------------------------------------
+
+export type Customer = {
+  id: string;
+  name: string;
+  phone: string;
+  email: string | null;
+  address: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CustomerIn = {
+  name: string;
+  phone: string;
+  email?: string | null;
+  address?: string | null;
+  notes?: string | null;
+};
+
+export function listCustomers(q?: string) {
+  const qs = q && q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+  return request<Customer[]>(`/customers${qs}`);
+}
+
+export function addCustomer(body: CustomerIn) {
+  return request<Customer>("/customers", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateCustomer(id: string, body: CustomerIn) {
+  return request<Customer>(`/customers/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteCustomer(id: string) {
+  return request<{ ok: boolean }>(`/customers/${id}`, { method: "DELETE" });
+}
+
+export function getCustomerOrders(id: string) {
+  return request<Order[]>(`/customers/${id}/orders`);
+}
+
+// -----------------------------------------------------------------------------
+// EXPENSES MODULE
+// -----------------------------------------------------------------------------
+
+export type Expense = {
+  id: string;
+  title: string;
+  category: string;
+  amount: number;
+  expense_date: string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ExpenseIn = {
+  title: string;
+  category: string;
+  amount: number;
+  expense_date: string;
+  notes?: string | null;
+};
+
+export function listExpenses(params?: { category?: string; start_date?: string; end_date?: string }) {
+  const sp = new URLSearchParams();
+  if (params?.category && params.category !== "All") sp.set("category", params.category);
+  if (params?.start_date) sp.set("start_date", params.start_date);
+  if (params?.end_date) sp.set("end_date", params.end_date);
+  const qs = sp.toString() ? `?${sp.toString()}` : "";
+  return request<Expense[]>(`/expenses${qs}`);
+}
+
+export function addExpense(body: ExpenseIn) {
+  return request<Expense>("/expenses", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateExpense(id: string, body: ExpenseIn) {
+  return request<Expense>(`/expenses/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteExpense(id: string) {
+  return request<{ ok: boolean }>(`/expenses/${id}`, { method: "DELETE" });
+}
+
+// -----------------------------------------------------------------------------
+// SETTINGS MODULE
+// -----------------------------------------------------------------------------
+
+export type BusinessSettings = {
+  id: string;
+  display_name: string;
+  bakery_name: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  gst_number: string | null;
+  tax_rate: number;
+  currency: string;
+  invoice_prefix: string;
+  theme_preference: string;
+  notifications_enabled: boolean;
+};
+
+export type BusinessSettingsIn = Omit<BusinessSettings, "id">;
+
+export function getSettings() {
+  return request<BusinessSettings>("/settings");
+}
+
+export function updateSettings(body: BusinessSettingsIn) {
+  return request<BusinessSettings>("/settings", {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}

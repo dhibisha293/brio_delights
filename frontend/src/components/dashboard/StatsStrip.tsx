@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { ProfitPeriod } from "../../pages/Dashboard";
 
 interface StatsStripProps {
   totalOrders: number;
@@ -7,6 +8,8 @@ interface StatsStripProps {
   totalSales: number;
   expenses: number;
   profit: number;
+  profitPeriod: ProfitPeriod;
+  onProfitPeriodChange: (period: ProfitPeriod) => void;
 }
 
 function useCountUp(target: number, prefix: string = ""): string {
@@ -59,6 +62,8 @@ export default function StatsStrip({
   totalSales,
   expenses,
   profit,
+  profitPeriod,
+  onProfitPeriodChange,
 }: StatsStripProps) {
   const totalOrdersStr = useCountUp(totalOrders, "");
   const totalSalesStr = useCountUp(totalSales, "₹");
@@ -66,7 +71,52 @@ export default function StatsStrip({
   const profitStr = useCountUp(profit, "₹");
 
   return (
-    <div className="strip" role="list">
+    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "20px" }}>
+        <div
+          role="group"
+          aria-label="Dashboard period filter"
+          style={{
+            display: "inline-flex",
+            gap: "2px",
+            padding: "3px",
+            borderRadius: "999px",
+            background: "var(--line)",
+          }}
+        >
+          {(
+            [
+              { id: "today", label: "Today" },
+              { id: "month", label: "This Month" },
+              { id: "overall", label: "Overall" },
+            ] as const
+          ).map((opt) => {
+            const active = profitPeriod === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onProfitPeriodChange(opt.id)}
+                aria-pressed={active}
+                style={{
+                  border: 0,
+                  borderRadius: "999px",
+                  padding: "4px 12px",
+                  fontSize: "12px",
+                  fontWeight: active ? 700 : 500,
+                  cursor: "pointer",
+                  background: active ? "var(--rose)" : "transparent",
+                  color: active ? "#fff" : "var(--ink)",
+                  transition: "background-color 0.15s ease, color 0.15s ease",
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="strip" role="list">
       <div className="stat" role="listitem">
         <div className="stat-label">
           <span className="dot" style={{ "--c": "var(--rose)" } as React.CSSProperties}></span>
@@ -108,8 +158,15 @@ export default function StatsStrip({
         <div className="stat-value" data-count={profit} data-prefix="₹">
           {profitStr}
         </div>
-        <div className="stat-note">This month, estimated</div>
+        <div className="stat-note">
+          {profitPeriod === "today"
+            ? "Today, estimated"
+            : profitPeriod === "month"
+              ? "This month, estimated"
+              : "Overall, estimated"}
+        </div>
       </div>
+    </div>
     </div>
   );
 }

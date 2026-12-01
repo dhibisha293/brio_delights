@@ -7,7 +7,7 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from supabase import Client, ClientOptions, create_client
 from services.ai_service import get_ai_response
 
@@ -980,6 +980,319 @@ async def chat_with_ai(body: ChatIn, user_id: str = Depends(_current_user_id)):
         raise
     except Exception as exc:
         raise _auth_error(f"Failed to get AI response: {exc}")
+
+
+# -----------------------------------------------------------------------------
+# CUSTOMERS MODULE
+# -----------------------------------------------------------------------------
+
+import re as _re
+
+class CustomerIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    phone: str = Field(min_length=7, max_length=20)
+    email: Optional[str] = Field(default=None, max_length=120)
+    address: Optional[str] = Field(default=None, max_length=300)
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, v: str) -> str:
+        cleaned = v.strip()
+        digits = _re.sub(r"\D", "", cleaned)
+        if len(digits) < 7 or len(digits) > 15 or not _re.match(r"^[+\d\s\-()]+$", cleaned):
+            raise ValueError("Enter a valid phone number (7–15 digits).")
+        return cleaned
+
+class CustomerOut(CustomerIn):
+    id: str
+    created_at: str
+    updated_at: str
+
+def _customer_out(row: dict) -> CustomerOut:
+    return CustomerOut(
+        id=row["id"],
+        name=row["name"],
+        phone=row["phone"],
+        email=row.get("email"),
+        address=row.get("address"),
+        notes=row.get("notes"),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+@app.get("/customers", response_model=List[CustomerOut])
+def list_customers(q: Optional[str] = None, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        result = sb.table("customers").select("*").eq("user_id", user_id).order("created_at", desc=True).execute()
+        rows = [_customer_out(r) for r in (result.data or [])]
+        if q and q.strip():
+            term = q.strip().lower()
+            rows = [
+                r for r in rows
+                if term in r.name.lower() or term in r.phone.lower() or (r.email and term in r.email.lower())
+            ]
+        return rows
+    except Exception as exc:
+        raise _missing_table_error(exc, "customers")
+
+@app.post("/customers", response_model=CustomerOut)
+def add_customer(body: CustomerIn, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        result = sb.table("customers").insert({
+            "user_id": user_id,
+            "name": body.name.strip(),
+            "phone": body.phone.strip(),
+            "email": body.email.strip() if body.email else None,
+            "address": body.address.strip() if body.address else None,
+            "notes": body.notes.strip() if body.notes else None,
+        }).execute()
+        rows = result.data or []
+        if not rows:
+            raise _auth_error("Could not save customer.")
+        return _customer_out(rows[0])
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _missing_table_error(exc, "customers")
+
+@app.put("/customers/{customer_id}", response_model=CustomerOut)
+def update_customer(customer_id: str, body: CustomerIn, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        result = sb.table("customers").update({
+            "name": body.name.strip(),
+            "phone": body.phone.strip(),
+            "email": body.email.strip() if body.email else None,
+            "address": body.address.strip() if body.address else None,
+            "notes": body.notes.strip() if body.notes else None,
+            "updated_at": "now()",
+        }).eq("id", customer_id).eq("user_id", user_id).execute()
+        rows = result.data or []
+        if not rows:
+            raise _auth_error("Customer not found.", 404)
+        return _customer_out(rows[0])
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _missing_table_error(exc, "customers")
+
+@app.delete("/customers/{customer_id}")
+def delete_customer(customer_id: str, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        sb.table("customers").delete().eq("id", customer_id).eq("user_id", user_id).execute()
+    except Exception as exc:
+        raise _missing_table_error(exc, "customers")
+    return {"ok": True}
+
+@app.get("/customers/{customer_id}/orders", response_model=List[OrderOut])
+def get_customer_orders(customer_id: str, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        cust = sb.table("customers").select("*").eq("id", customer_id).eq("user_id", user_id).maybe_single().execute()
+        if not cust.data:
+            raise _auth_error("Customer not found.", 404)
+        c_name = cust.data["name"].strip().lower()
+        c_phone = _re.sub(r"\D", "", cust.data["phone"] or "")
+        orders_res = sb.table("orders").select("*").eq("user_id", user_id).order("order_date", desc=True).execute()
+        matched = []
+        for row in (orders_res.data or []):
+            o_phone = _re.sub(r"\D", "", row.get("customer_phone") or "")
+            o_name = (row.get("customer_name") or "").strip().lower()
+            if (c_phone and o_phone and c_phone == o_phone) or (c_name and o_name == c_name):
+                matched.append(_order_out(row))
+        return matched
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _missing_table_error(exc, "customers")
+
+
+# -----------------------------------------------------------------------------
+# EXPENSES MODULE
+# -----------------------------------------------------------------------------
+
+class ExpenseIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    category: str = Field(min_length=1, max_length=60)
+    amount: float = Field(ge=0)
+    expense_date: date
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+class ExpenseOut(ExpenseIn):
+    id: str
+    created_at: str
+    updated_at: str
+
+def _expense_out(row: dict) -> ExpenseOut:
+    return ExpenseOut(
+        id=row["id"],
+        title=row["title"],
+        category=row["category"],
+        amount=float(row["amount"]),
+        expense_date=row["expense_date"],
+        notes=row.get("notes"),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+@app.get("/expenses", response_model=List[ExpenseOut])
+def list_expenses(
+    category: Optional[str] = None,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    user_id: str = Depends(_current_user_id),
+):
+    sb = get_supabase()
+    try:
+        query = sb.table("expenses").select("*").eq("user_id", user_id)
+        if category and category.strip() and category.strip().lower() != "all":
+            query = query.eq("category", category.strip())
+        if start_date:
+            query = query.gte("expense_date", start_date.isoformat())
+        if end_date:
+            query = query.lte("expense_date", end_date.isoformat())
+        result = query.order("expense_date", desc=True).order("created_at", desc=True).execute()
+        return [_expense_out(r) for r in (result.data or [])]
+    except Exception as exc:
+        raise _missing_table_error(exc, "expenses")
+
+@app.post("/expenses", response_model=ExpenseOut)
+def add_expense(body: ExpenseIn, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        result = sb.table("expenses").insert({
+            "user_id": user_id,
+            "title": body.title.strip(),
+            "category": body.category.strip(),
+            "amount": body.amount,
+            "expense_date": body.expense_date.isoformat(),
+            "notes": body.notes.strip() if body.notes else None,
+        }).execute()
+        rows = result.data or []
+        if not rows:
+            raise _auth_error("Could not save expense.")
+        return _expense_out(rows[0])
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _missing_table_error(exc, "expenses")
+
+@app.put("/expenses/{expense_id}", response_model=ExpenseOut)
+def update_expense(expense_id: str, body: ExpenseIn, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        result = sb.table("expenses").update({
+            "title": body.title.strip(),
+            "category": body.category.strip(),
+            "amount": body.amount,
+            "expense_date": body.expense_date.isoformat(),
+            "notes": body.notes.strip() if body.notes else None,
+            "updated_at": "now()",
+        }).eq("id", expense_id).eq("user_id", user_id).execute()
+        rows = result.data or []
+        if not rows:
+            raise _auth_error("Expense not found.", 404)
+        return _expense_out(rows[0])
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _missing_table_error(exc, "expenses")
+
+@app.delete("/expenses/{expense_id}")
+def delete_expense(expense_id: str, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        sb.table("expenses").delete().eq("id", expense_id).eq("user_id", user_id).execute()
+    except Exception as exc:
+        raise _missing_table_error(exc, "expenses")
+    return {"ok": True}
+
+
+# -----------------------------------------------------------------------------
+# SETTINGS MODULE
+# -----------------------------------------------------------------------------
+
+class SettingsIn(BaseModel):
+    display_name: str = Field(min_length=1, max_length=100)
+    bakery_name: str = Field(min_length=1, max_length=120)
+    phone: Optional[str] = Field(default=None, max_length=25)
+    email: Optional[str] = Field(default=None, max_length=120)
+    address: Optional[str] = Field(default=None, max_length=300)
+    gst_number: Optional[str] = Field(default=None, max_length=30)
+    tax_rate: float = Field(default=0, ge=0, le=100)
+    currency: str = Field(default="INR", min_length=1, max_length=10)
+    invoice_prefix: str = Field(default="BRIO-", min_length=1, max_length=20)
+    theme_preference: str = Field(default="system")
+    notifications_enabled: bool = Field(default=True)
+
+class SettingsOut(SettingsIn):
+    id: str
+
+@app.get("/settings", response_model=SettingsOut)
+def get_settings(user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        res = sb.table("profiles").select("*").eq("id", user_id).maybe_single().execute()
+        raw = res.data[0] if isinstance(res.data, list) and res.data else res.data
+        row = raw if isinstance(raw, dict) else {}
+        return SettingsOut(
+            id=user_id,
+            display_name=row.get("display_name") or "Baker",
+            bakery_name=row.get("bakery_name") or "Brio Delights",
+            phone=row.get("phone"),
+            email=row.get("email"),
+            address=row.get("address"),
+            gst_number=row.get("gst_number"),
+            tax_rate=float(row.get("tax_rate") or 0),
+            currency=row.get("currency") or "INR",
+            invoice_prefix=row.get("invoice_prefix") or "BRIO-",
+            theme_preference=row.get("theme_preference") or "system",
+            notifications_enabled=bool(row.get("notifications_enabled", True)),
+        )
+    except Exception as exc:
+        raise _missing_table_error(exc, "profiles")
+
+@app.put("/settings", response_model=SettingsOut)
+def update_settings(body: SettingsIn, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    payload = {
+        "id": user_id,
+        "display_name": body.display_name.strip(),
+        "bakery_name": body.bakery_name.strip(),
+        "phone": body.phone.strip() if body.phone else None,
+        "email": body.email.strip() if body.email else None,
+        "address": body.address.strip() if body.address else None,
+        "gst_number": body.gst_number.strip() if body.gst_number else None,
+        "tax_rate": body.tax_rate,
+        "currency": body.currency.strip().upper(),
+        "invoice_prefix": body.invoice_prefix.strip(),
+        "theme_preference": body.theme_preference,
+        "notifications_enabled": body.notifications_enabled,
+        "updated_at": "now()",
+    }
+    try:
+        res = sb.table("profiles").upsert(payload).execute()
+        row = (res.data or [payload])[0]
+        return SettingsOut(
+            id=user_id,
+            display_name=row.get("display_name", body.display_name),
+            bakery_name=row.get("bakery_name", body.bakery_name),
+            phone=row.get("phone"),
+            email=row.get("email"),
+            address=row.get("address"),
+            gst_number=row.get("gst_number"),
+            tax_rate=float(row.get("tax_rate") or 0),
+            currency=row.get("currency") or "INR",
+            invoice_prefix=row.get("invoice_prefix") or "BRIO-",
+            theme_preference=row.get("theme_preference") or "system",
+            notifications_enabled=bool(row.get("notifications_enabled", True)),
+        )
+    except Exception as exc:
+        raise _missing_table_error(exc, "profiles")
 
 
 if __name__ == "__main__":

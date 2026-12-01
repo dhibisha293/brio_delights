@@ -210,3 +210,77 @@ create policy "orders_user_all"
   with check (true);
 
 notify pgrst, 'reload schema';
+
+
+-- --------------------------------------------------------
+-- CUSTOMERS MODULE
+-- --------------------------------------------------------
+
+create table if not exists public.customers (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  name text not null,
+  phone text not null,
+  email text,
+  address text,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists customers_user_id_idx on public.customers (user_id);
+create index if not exists customers_phone_idx on public.customers (phone);
+
+alter table public.customers enable row level security;
+
+drop policy if exists "customers_backend_all" on public.customers;
+create policy "customers_backend_all"
+  on public.customers
+  for all
+  using (true)
+  with check (true);
+
+-- --------------------------------------------------------
+-- EXPENSES MODULE
+-- --------------------------------------------------------
+
+create table if not exists public.expenses (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  title text not null,
+  category text not null,
+  amount numeric not null check (amount >= 0),
+  expense_date date not null default current_date,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists expenses_user_id_idx on public.expenses (user_id);
+create index if not exists expenses_date_idx on public.expenses (expense_date);
+
+alter table public.expenses enable row level security;
+
+drop policy if exists "expenses_backend_all" on public.expenses;
+create policy "expenses_backend_all"
+  on public.expenses
+  for all
+  using (true)
+  with check (true);
+
+-- --------------------------------------------------------
+-- SETTINGS MODULE (extend profiles)
+-- --------------------------------------------------------
+
+alter table public.profiles add column if not exists phone text;
+alter table public.profiles add column if not exists email text;
+alter table public.profiles add column if not exists address text;
+alter table public.profiles add column if not exists gst_number text;
+alter table public.profiles add column if not exists tax_rate numeric not null default 0 check (tax_rate >= 0 and tax_rate <= 100);
+alter table public.profiles add column if not exists currency text not null default 'INR';
+alter table public.profiles add column if not exists invoice_prefix text not null default 'BRIO-';
+alter table public.profiles add column if not exists theme_preference text not null default 'system';
+alter table public.profiles add column if not exists notifications_enabled boolean not null default true;
+alter table public.profiles add column if not exists updated_at timestamptz not null default now();
+
+notify pgrst, 'reload schema';

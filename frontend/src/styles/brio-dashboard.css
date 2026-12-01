@@ -426,13 +426,14 @@ body {
 .dot {
   width: 10px;
   height: 10px;
+  flex-shrink: 0;
   border-radius: 50%;
   background: var(--c);
 }
 
 .stat-value {
   font-family: var(--serif);
-  font-size: clamp(26px, 3vw, 37px);
+  font-size: clamp(20px, 1.8vw, 28px);
   line-height: 1.1;
   margin: 8px 0 4px;
   color: var(--ink);
