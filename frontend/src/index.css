@@ -132,7 +132,7 @@ body {
 ───────────────────────────────────────────── */
 .animate-slide-up   { animation: slideUpFade 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 .animate-fade-in    { animation: fadeIn 0.4s ease forwards; }
-.animate-pop-in     { animation: popIn  0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+.animate-pop-in     { animation: popIn  0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 .animate-float      { animation: floatY 4s ease-in-out infinite; }
 .animate-pulse-slow { animation: pulseSlow 3s ease-in-out infinite; }
 .animate-wave       { animation: wave  2.5s infinite; }
@@ -206,15 +206,10 @@ body {
 .btn-purple:active { transform: translateY(0); }
 
 /* ─────────────────────────────────────────────
-   ANIMATED GRADIENT TEXT
+   ACCENT TEXT
 ───────────────────────────────────────────── */
 .gradient-text {
-  background: linear-gradient(270deg, #FF5C8A, #C2255C, #A81E4D, #D63C74);
-  background-size: 400% 400%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: gradientShift 6s ease infinite;
+  color: #C2255C;
 }
 
 /* ─────────────────────────────────────────────

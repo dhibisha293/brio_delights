@@ -98,11 +98,11 @@ export default function AIChatWidget() {
               ))}
               {isLoading && (
                 <div className="flex justify-start">
-                  <div className="relative max-w-[85%] rounded-2xl rounded-bl-none border border-lav-100 bg-white px-4 py-3 text-sm text-lav-500 shadow-sm">
+                  <div className="relative max-w-[85%] rounded-2xl rounded-bl-none border border-lav-100 bg-white px-4 py-3 text-sm text-lav-500 shadow-sm dark:border-lav-800 dark:bg-lav-950 dark:text-lav-200">
                     <div className="flex items-center gap-1">
-                      <div className="h-2 w-2 animate-bounce rounded-full bg-lav-400 [animation-delay:-0.3s]"></div>
-                      <div className="h-2 w-2 animate-bounce rounded-full bg-lav-400 [animation-delay:-0.15s]"></div>
-                      <div className="h-2 w-2 animate-bounce rounded-full bg-lav-400"></div>
+                      <div className="h-2 w-2 animate-pulse rounded-full bg-lav-400 [animation-delay:-0.3s]"></div>
+                      <div className="h-2 w-2 animate-pulse rounded-full bg-lav-400 [animation-delay:-0.15s]"></div>
+                      <div className="h-2 w-2 animate-pulse rounded-full bg-lav-400"></div>
                     </div>
                   </div>
                 </div>
@@ -112,7 +112,7 @@ export default function AIChatWidget() {
           </div>
 
           {/* Input Form */}
-          <form onSubmit={handleSend} className="border-t border-lav-100 bg-white p-3">
+          <form onSubmit={handleSend} className="border-t border-lav-100 bg-white p-3 dark:border-lav-800 dark:bg-lav-950">
             <div className="flex items-center gap-2">
               <input
                 type="text"

@@ -1,14 +1,15 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import Layout from "./components/Layout";
 
-import Dashboard from "./pages/Dashboard";
-import Pantry from "./pages/Pantry";
-import Recipes from "./pages/Recipes";
-import Customers from "./pages/Customers";
-import Orders from "./pages/Orders";
-import Expenses from "./pages/Expenses";
-import Settings from "./pages/Settings";
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Pantry = lazy(() => import("./pages/Pantry"));
+const Recipes = lazy(() => import("./pages/Recipes"));
+const Customers = lazy(() => import("./pages/Customers"));
+const Orders = lazy(() => import("./pages/Orders"));
+const Expenses = lazy(() => import("./pages/Expenses"));
+const Settings = lazy(() => import("./pages/Settings"));
 
 export default function App() {
   const { ready } = useAuth();
@@ -22,23 +23,31 @@ export default function App() {
   }
 
   return (
-    <Routes>
-      {/* Public Routes */}
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center text-lav-800 dark:text-lav-200">
+          Loading…
+        </div>
+      }
+    >
+      <Routes>
+        {/* Public Routes */}
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
 
-      {/* Authenticated Routes wrapped in Layout */}
-      <Route element={<Layout />}>
-        <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/pantry" element={<Pantry />} />
-        <Route path="/recipes" element={<Recipes />} />
-        <Route path="/customers" element={<Customers />} />
-        <Route path="/orders" element={<Orders />} />
-        <Route path="/expenses" element={<Expenses />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="/home" element={<Navigate to="/dashboard" replace />} />
-      </Route>
+        {/* Authenticated Routes wrapped in Layout */}
+        <Route element={<Layout />}>
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/pantry" element={<Pantry />} />
+          <Route path="/recipes" element={<Recipes />} />
+          <Route path="/customers" element={<Customers />} />
+          <Route path="/orders" element={<Orders />} />
+          <Route path="/expenses" element={<Expenses />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/home" element={<Navigate to="/dashboard" replace />} />
+        </Route>
 
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }
