@@ -174,7 +174,8 @@ export default function Expenses() {
           aria-label="Filter by category"
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
-          className="rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+          style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
+          className="rounded-xl border px-3 py-2 text-sm"
         >
           <option value="All">All Categories</option>
           {CATEGORIES.map((c) => (
@@ -186,14 +187,16 @@ export default function Expenses() {
           aria-label="Start date"
           value={startDate}
           onChange={(e) => setStartDate(e.target.value)}
-          className="rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+          style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
+          className="rounded-xl border px-3 py-2 text-sm"
         />
         <input
           type="date"
           aria-label="End date"
           value={endDate}
           onChange={(e) => setEndDate(e.target.value)}
-          className="rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+          style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
+          className="rounded-xl border px-3 py-2 text-sm"
         />
         {(categoryFilter !== "All" || startDate || endDate) && (
           <button
