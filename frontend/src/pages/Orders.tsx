@@ -13,6 +13,7 @@ import {
   Package,
 } from "lucide-react";
 import { Order, listOrders, addOrder, updateOrder, deleteOrder } from "../api";
+import { lookupMenuPrice } from "../menuPrices";
 
 export default function Orders() {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -30,6 +31,17 @@ export default function Orders() {
 
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [orderToDelete, setOrderToDelete] = useState<Order | null>(null);
+
+  const [designExtra, setDesignExtra] = useState("0");
+
+  const applyMenuPrice = (next: typeof formData, extraStr = designExtra) => {
+    const base = lookupMenuPrice(next.product_type, next.product_name, next.flavour, next.quantity);
+    if (base !== null) {
+      const extra = Math.max(0, parseFloat(extraStr) || 0);
+      return { ...next, price: String(base + extra) };
+    }
+    return next;
+  };
 
   const [formData, setFormData] = useState({
     customer_name: "",
@@ -461,10 +473,11 @@ export default function Orders() {
                       <select
                         required
                         value={formData.product_type}
-                        onChange={(e) => setFormData({ ...formData, product_type: e.target.value })}
+                        onChange={(e) => setFormData(applyMenuPrice({ ...formData, product_type: e.target.value }))}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                       >
                         <option value="Cake">Cake</option>
+                        <option value="Bento Cake">Bento Cake</option>
                         <option value="Brownie">Brownie</option>
                         <option value="Cupcake">Cupcake</option>
                         <option value="Cookie">Cookie</option>
@@ -478,10 +491,11 @@ export default function Orders() {
                       <select
                         required
                         value={formData.product_name}
-                        onChange={(e) => setFormData({ ...formData, product_name: e.target.value })}
+                        onChange={(e) => setFormData(applyMenuPrice({ ...formData, product_name: e.target.value }))}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
                       >
                         <option value="">Select a product...</option>
+                        <option value="Bento Cake">Bento Cake</option>
                         <option value="Birthday Cake">Birthday Cake</option>
                         <option value="Anniversary Cake">Anniversary Cake</option>
                         <option value="Baby Shower Cake">Baby Shower Cake</option>
@@ -496,7 +510,7 @@ export default function Orders() {
                       <label className="block text-sm font-medium text-lav-700 mb-1">Flavour</label>
                       <select
                         value={formData.flavour}
-                        onChange={(e) => setFormData({ ...formData, flavour: e.target.value })}
+                        onChange={(e) => setFormData(applyMenuPrice({ ...formData, flavour: e.target.value }))}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
                       >
                         <option value="">Select a flavour...</option>
@@ -553,8 +567,25 @@ export default function Orders() {
                         <option value="5 KG">5 KG</option>
                         <option value="1 Box">1 Box</option>
                         <option value="2 Boxes">2 Boxes</option>
+                        <option value="Bento">Bento</option>
                         <option value="Other">Other</option>
                       </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-lav-700 mb-1">Design / Customisation Extra (₹)</label>
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        placeholder="0"
+                        value={designExtra}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDesignExtra(val);
+                          setFormData((prev) => applyMenuPrice(prev, val));
+                        }}
+                        className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
+                      />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-lav-700 mb-1">Total Price (₹) *</label>

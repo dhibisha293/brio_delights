@@ -1,0 +1,101 @@
+const CAKE_HALF_KG: Record<string, number> = {
+  vanilla: 300,
+  "black forest": 350,
+  "white forest": 350,
+  chocolate: 400,
+  "red velvet": 400,
+  "rose milk": 400,
+  blackcurrant: 420,
+  strawberry: 420,
+  butterscotch: 450,
+  blueberry: 450,
+  "semi choco truffle": 450,
+  "cookies & cream": 450,
+  kitkat: 450,
+  vancho: 450,
+  "honey & almond": 450,
+  nuts: 450,
+  oreo: 450,
+  "spanish delight": 450,
+  "white chocolate truffle": 450,
+  pistachio: 500,
+  "tender coconut": 500,
+  "gulab jamun": 500,
+  "nutty bubble": 500,
+  "choco truffle": 550,
+  rasmalai: 600,
+  "ferrero rocher": 650,
+  raffaello: 650,
+};
+
+const BENTO_PRICES: Record<string, number> = {
+  vanilla: 200,
+  chocolate: 250,
+  "red velvet": 250,
+  "black forest": 250,
+  "rose milk": 250,
+  oreo: 280,
+  "nutty bubble": 300,
+  "honey & almond": 280,
+  "white forest": 250,
+  butterscotch: 260,
+  blackcurrant: 250,
+  strawberry: 250,
+  pistachio: 280,
+  badam: 280,
+  blueberry: 250,
+  "tender coconut": 300,
+  "choco truffle": 300,
+  kitkat: 280,
+  "gulab jamun": 300,
+  rasmalai: 300,
+  "white chocolate truffle": 280,
+  "white truffle": 280,
+};
+
+const BROWNIE_HALF_KG: Record<string, number> = {
+  "classic brownie": 400,
+  "triple chocolate brownie": 500,
+  "nuts brownie": 500,
+  blondie: 500,
+  "blondie with milk chocolate": 550,
+  "pista brownie": 500,
+  "rosemilk brownie": 500,
+  "assorted brownie with triple chocolate frosting": 600,
+  brookie: 600,
+  browndie: 600,
+};
+
+export function lookupMenuPrice(
+  productType: string,
+  productName: string,
+  flavour: string,
+  quantity: string
+): number | null {
+  const f = flavour.trim().toLowerCase();
+  const pt = productType.trim().toLowerCase();
+  const pn = productName.trim().toLowerCase();
+  const q = quantity.trim().toLowerCase();
+
+  if (pt === "bento cake" || pn.includes("bento") || q.includes("bento")) {
+    return BENTO_PRICES[f] ?? null;
+  }
+
+  if (pt === "brownie" || pn.includes("brownie")) {
+    const base = BROWNIE_HALF_KG[f];
+    if (base == null) return null;
+    if (q.includes("1 kg") || q.includes("1kg")) return base * 2;
+    return base;
+  }
+
+  if (pt === "cake" || pn.includes("cake")) {
+    const half = CAKE_HALF_KG[f];
+    if (half == null) return null;
+    if (q.includes("1 kg") || q.includes("1kg")) return half * 2;
+    if (q.includes("1.5") || q.includes("1.5kg")) return half * 3;
+    if (q.includes("2 kg") || q.includes("2kg")) return half * 4;
+    return half;
+  }
+
+  return null;
+}
