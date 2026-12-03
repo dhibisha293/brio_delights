@@ -2,13 +2,13 @@ import RecipesPanel from "./RecipesPanel";
 
 export default function Recipes() {
   return (
-    <div style={{ maxWidth: "64rem", margin: "0 auto" }} className="space-y-8">
+    <div style={{ maxWidth: "72rem", margin: "0 auto" }} className="space-y-6">
       <div>
-        <h1 style={{ fontFamily: "var(--serif)", fontWeight: 400, fontSize: "2rem", color: "var(--ink)", margin: 0 }}>
-          Recipes
+        <h1 style={{ fontFamily: "var(--serif)", fontWeight: 400, fontSize: "2.15rem", color: "var(--ink)", margin: 0 }}>
+          My Recipes
         </h1>
-        <p style={{ marginTop: "0.5rem", color: "var(--muted)", fontWeight: 600 }}>
-          Manage your recipes and calculate their costs.
+        <p style={{ marginTop: "0.35rem", color: "var(--muted)", fontWeight: 500 }}>
+          Organize your bakery recipes, ingredients, preparation steps, and baking details.
         </p>
       </div>
       <RecipesPanel />

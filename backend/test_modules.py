@@ -110,8 +110,200 @@ def test_settings_validation_and_persistence():
         assert r_put.json()["bakery_name"] == "Brio Delights"
 
 
+def test_recipes_manual_ingredients_and_steps():
+    # Empty ingredients -> 422
+    r_empty = client.post("/recipes", json={
+        "name": "Chocolate Cake",
+        "category": "Cake",
+        "ingredients": [],
+    })
+    assert r_empty.status_code == 422
+
+    # Non-positive quantity -> 422
+    r_bad_qty = client.post("/recipes", json={
+        "name": "Chocolate Cake",
+        "category": "Cake",
+        "ingredients": [{"name": "Maida", "quantity": 0, "unit": "g"}],
+    })
+    assert r_bad_qty.status_code == 422
+
+    sb = MagicMock()
+
+    def make_table(data):
+        t = MagicMock()
+        for m in ("select", "insert", "update", "delete", "upsert", "eq", "gte", "lte", "order", "maybe_single"):
+            getattr(t, m).return_value = t
+        t.execute.return_value = MagicMock(data=data)
+        return t
+
+    recipe_row = {
+        "id": "rec-1",
+        "name": "Classic Truffle Cake",
+        "category": "Cake",
+        "image_url": None,
+        "description": "Rich dark chocolate cake",
+        "yield_text": "1 kg cake",
+        "oven_temp_c": 180,
+        "baking_duration_min": 35,
+        "oven_mode": "Convection",
+        "selling_price": None,
+        "notes": "Cool completely before frosting",
+        "steps": [
+            {"step_number": 1, "instruction": "Sift dry ingredients.", "image_url": None},
+            {"step_number": 2, "instruction": "Bake at 180C for 35 mins.", "image_url": None},
+        ],
+        "created_at": "2026-12-03T00:00:00Z",
+        "updated_at": "2026-12-03T00:00:00Z",
+        "recipe_ingredients": [
+            {"id": "ri-1", "ingredient_id": "p-1", "name": "Maida", "quantity": 500, "unit": "g"},
+            {"id": "ri-2", "ingredient_id": None, "name": "Vanilla Extract", "quantity": 2, "unit": "tsp"},
+        ],
+    }
+
+    pantry_ings = [{"id": "p-1", "name": "Maida", "unit": "kg"}]
+    pantry_purchases = [{"ingredient_id": "p-1", "quantity": 1, "price": 60, "purchase_date": "2026-12-01", "created_at": "2026-12-01T00:00:00Z"}]
+
+    def table_router(name):
+        if name == "recipes":
+            return make_table([recipe_row])
+        if name == "recipe_ingredients":
+            return make_table(recipe_row["recipe_ingredients"])
+        if name == "ingredients":
+            return make_table(pantry_ings)
+        if name == "ingredient_purchases":
+            return make_table(pantry_purchases)
+        return make_table([])
+
+    sb.table.side_effect = table_router
+
+    payload = {
+        "name": "Classic Truffle Cake",
+        "category": "Cake",
+        "image_url": None,
+        "description": "Rich dark chocolate cake",
+        "yield_text": "1 kg cake",
+        "oven_temp_c": 180,
+        "baking_duration_min": 35,
+        "oven_mode": "Convection",
+        "selling_price": None,
+        "notes": "Cool completely before frosting",
+        "ingredients": [
+            {"name": "Maida", "quantity": 500, "unit": "g"},
+            {"name": "Vanilla Extract", "quantity": 2, "unit": "tsp"},
+        ],
+        "steps": [
+            {"step_number": 1, "instruction": "Sift dry ingredients.", "image_url": None},
+            {"step_number": 2, "instruction": "Bake at 180C for 35 mins.", "image_url": None},
+        ],
+    }
+
+    with patch("main.get_supabase", return_value=sb):
+        r_create = client.post("/recipes", json=payload)
+        assert r_create.status_code == 200
+        data = r_create.json()
+        assert data["name"] == "Classic Truffle Cake"
+        assert data["yield_text"] == "1 kg cake"
+        assert data["oven_temp_c"] == 180
+        assert data["baking_duration_min"] == 35
+        assert data["oven_mode"] == "Convection"
+        assert len(data["steps"]) == 2
+        assert len(data["ingredients"]) == 2
+        assert data["ingredients"][0]["name"] == "Maida"
+        assert data["ingredients"][0]["estimated_cost"] == 30.0
+        assert data["ingredients"][1]["name"] == "Vanilla Extract"
+        assert data["ingredients"][1]["estimated_cost"] is None
+        assert data["estimated_cost"] == 30.0
+
+        r_list = client.get("/recipes")
+        assert r_list.status_code == 200
+        assert len(r_list.json()) == 1
+
+        r_upd = client.put("/recipes/rec-1", json=payload)
+        assert r_upd.status_code == 200
+
+        r_del = client.delete("/recipes/rec-1")
+        assert r_del.status_code == 200
+        assert r_del.json() == {"ok": True}
+
+
+def test_customers_fetched_from_orders():
+    sb = MagicMock()
+
+    def make_table(data):
+        t = MagicMock()
+        for m in ("select", "insert", "update", "delete", "upsert", "eq", "gte", "lte", "order", "maybe_single"):
+            getattr(t, m).return_value = t
+        t.execute.return_value = MagicMock(data=data)
+        return t
+
+    orders_rows = [
+        {
+            "id": "ord-1",
+            "customer_name": "Ananya",
+            "customer_phone": "+91 99887 76655",
+            "product_type": "Cake",
+            "product_name": "Truffle Cake",
+            "flavour": "Chocolate",
+            "quantity": "1 kg",
+            "price": 1200.0,
+            "order_date": "2026-12-02",
+            "delivery_date": None,
+            "status": "Completed",
+            "payment_status": "Paid",
+            "advance_amount": None,
+            "notes": None,
+            "created_at": "2026-12-02T00:00:00Z",
+            "updated_at": "2026-12-02T00:00:00Z",
+        },
+        {
+            "id": "ord-2",
+            "customer_name": "Ananya",
+            "customer_phone": "+91 99887 76655",
+            "product_type": "Brownies",
+            "product_name": "Fudge Brownie",
+            "flavour": "Dark",
+            "quantity": "500 g",
+            "price": 600.0,
+            "order_date": "2026-12-03",
+            "delivery_date": None,
+            "status": "Completed",
+            "payment_status": "Paid",
+            "advance_amount": None,
+            "notes": None,
+            "created_at": "2026-12-03T00:00:00Z",
+            "updated_at": "2026-12-03T00:00:00Z",
+        },
+    ]
+
+    def table_router(name):
+        if name == "customers":
+            return make_table([])
+        if name == "orders":
+            return make_table(orders_rows)
+        return make_table([])
+
+    sb.table.side_effect = table_router
+
+    with patch("main.get_supabase", return_value=sb):
+        r_list = client.get("/customers")
+        assert r_list.status_code == 200
+        items = r_list.json()
+        assert len(items) == 1
+        assert items[0]["name"] == "Ananya"
+        assert items[0]["source"] == "order"
+        assert items[0]["order_count"] == 2
+        assert items[0]["total_spent"] == 1800.0
+
+        cid = items[0]["id"]
+        r_orders = client.get(f"/customers/{cid}/orders")
+        assert r_orders.status_code == 200
+        assert len(r_orders.json()) == 2
+
+
 if __name__ == "__main__":
     test_customers_validation_and_crud()
     test_expenses_validation_and_crud()
     test_settings_validation_and_persistence()
+    test_recipes_manual_ingredients_and_steps()
+    test_customers_fetched_from_orders()
     print("ALL_TESTS_PASSED")

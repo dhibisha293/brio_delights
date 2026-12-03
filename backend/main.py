@@ -1,6 +1,6 @@
 import logging
 import os
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Dict, List, Optional
 
 import httpx
@@ -121,34 +121,58 @@ class ConsumeIn(BaseModel):
     quantity: float = Field(gt=0)
 
 
+class RecipeStep(BaseModel):
+    step_number: int = Field(ge=1)
+    instruction: str = Field(min_length=1, max_length=2000)
+    image_url: Optional[str] = None
+
+
 class RecipeIngredientIn(BaseModel):
-    ingredient_id: str
+    name: str = Field(min_length=1, max_length=120)
+    ingredient_id: Optional[str] = None
     quantity: float = Field(gt=0)
-    unit: str = Field(min_length=1, max_length=20)
+    unit: str = Field(min_length=1, max_length=30)
 
 
-class RecipeIngredientOut(RecipeIngredientIn):
+class RecipeIngredientOut(BaseModel):
     id: str
+    ingredient_id: Optional[str] = None
     name: str
+    quantity: float
+    unit: str
+    matched_pantry_id: Optional[str] = None
+    estimated_cost: Optional[float] = None
 
 
 class RecipeIn(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=120)
     category: str = Field(min_length=1, max_length=80)
+    image_url: Optional[str] = None
     description: Optional[str] = None
+    yield_text: Optional[str] = Field(default=None, max_length=120)
+    oven_temp_c: Optional[int] = Field(default=None, ge=0, le=500)
+    baking_duration_min: Optional[int] = Field(default=None, ge=0, le=2000)
+    oven_mode: Optional[str] = Field(default=None, max_length=80)
     selling_price: Optional[float] = Field(default=None, ge=0)
     notes: Optional[str] = None
     ingredients: List[RecipeIngredientIn] = Field(min_length=1)
+    steps: List[RecipeStep] = Field(default_factory=list)
 
 
 class RecipeOut(BaseModel):
     id: str
     name: str
     category: str
+    image_url: Optional[str] = None
     description: Optional[str] = None
+    yield_text: Optional[str] = None
+    oven_temp_c: Optional[int] = None
+    baking_duration_min: Optional[int] = None
+    oven_mode: Optional[str] = None
     selling_price: Optional[float] = None
     notes: Optional[str] = None
     ingredients: List[RecipeIngredientOut]
+    steps: List[RecipeStep] = Field(default_factory=list)
     estimated_cost: Optional[float] = None
     created_at: str
     updated_at: str
@@ -174,37 +198,134 @@ def _missing_table_error(exc: Exception, table: str) -> HTTPException:
     return _auth_error("Could not save that. Check the details and try again.")
 
 
-def _unit_costs(sb: Client, user_id: str) -> Dict[str, float]:
-    result = (
-        sb.table("pantry_items")
-        .select("name, quantity, cost, unit, purchased_at")
-        .eq("user_id", user_id)
-        .order("purchased_at", desc=True)
-        .execute()
+RECIPE_SELECT_COLS = (
+    "id, name, category, image_url, description, yield_text, "
+    "oven_temp_c, baking_duration_min, oven_mode, selling_price, notes, steps, "
+    "created_at, updated_at, recipe_ingredients(id, ingredient_id, name, quantity, unit)"
+)
+
+
+def _normalize_unit(unit: str) -> str:
+    u = unit.strip().lower()
+    if u in ("l", "litre", "litres", "liter", "liters"):
+        return "litre"
+    if u in ("pc", "pcs", "piece", "pieces"):
+        return "pieces"
+    if u in ("cup", "cups"):
+        return "cups"
+    return u
+
+
+def _convert_qty(qty: float, from_unit: str, to_unit: str) -> Optional[float]:
+    fu = _normalize_unit(from_unit)
+    tu = _normalize_unit(to_unit)
+    if fu == tu:
+        return qty
+    if fu == "g" and tu == "kg":
+        return qty / 1000.0
+    if fu == "kg" and tu == "g":
+        return qty * 1000.0
+    if fu == "ml" and tu == "litre":
+        return qty / 1000.0
+    if fu == "litre" and tu == "ml":
+        return qty * 1000.0
+    return None
+
+
+def _pantry_lookup(sb: Client, user_id: str) -> tuple[Dict[str, dict], Dict[str, dict]]:
+    """Build optional Pantry lookup maps by id and lowercase name for cost estimation."""
+    by_id: Dict[str, dict] = {}
+    by_name: Dict[str, dict] = {}
+
+    try:
+        ing_res = sb.table("ingredients").select("id, name, unit").eq("user_id", user_id).execute()
+        purchases_res = (
+            sb.table("ingredient_purchases")
+            .select("ingredient_id, quantity, price, purchase_date, created_at")
+            .eq("user_id", user_id)
+            .order("purchase_date", desc=True)
+            .order("created_at", desc=True)
+            .execute()
+        )
+        latest_unit_cost: Dict[str, float] = {}
+        for p in purchases_res.data or []:
+            iid = p["ingredient_id"]
+            if iid in latest_unit_cost:
+                continue
+            qty = p.get("quantity")
+            price = p.get("price")
+            if qty is not None and price is not None and float(qty) > 0:
+                latest_unit_cost[iid] = float(price) / float(qty)
+
+        for row in ing_res.data or []:
+            entry = {
+                "id": row["id"],
+                "name": row["name"],
+                "unit": row["unit"],
+                "unit_cost": latest_unit_cost.get(row["id"]),
+            }
+            by_id[row["id"]] = entry
+            by_name[str(row["name"]).strip().lower()] = entry
+    except Exception:
+        pass
+
+    try:
+        legacy_res = (
+            sb.table("pantry_items")
+            .select("id, name, quantity, unit, cost, purchased_at")
+            .eq("user_id", user_id)
+            .order("purchased_at", desc=True)
+            .execute()
+        )
+        for row in legacy_res.data or []:
+            lname = str(row["name"]).strip().lower()
+            qty = float(row["quantity"])
+            unit_cost = float(row["cost"]) / qty if qty > 0 else None
+            if lname not in by_name:
+                by_name[lname] = {
+                    "id": None,
+                    "name": row["name"],
+                    "unit": row["unit"],
+                    "unit_cost": unit_cost,
+                }
+            if row["id"] not in by_id:
+                by_id[row["id"]] = by_name[lname]
+    except Exception:
+        pass
+
+    return by_id, by_name
+
+
+def _recipe_ingredient_out(
+    item: dict, by_id: Dict[str, dict], by_name: Dict[str, dict]
+) -> RecipeIngredientOut:
+    raw_name = (item.get("name") or "").strip()
+    iid = item.get("ingredient_id")
+    pantry_entry = None
+    if raw_name:
+        pantry_entry = by_name.get(raw_name.lower())
+    if not pantry_entry and iid:
+        pantry_entry = by_id.get(iid)
+
+    display_name = raw_name or (pantry_entry["name"] if pantry_entry else "Unknown")
+    qty = float(item["quantity"])
+    unit = item["unit"]
+
+    est_cost: Optional[float] = None
+    if pantry_entry and pantry_entry.get("unit_cost") is not None:
+        converted = _convert_qty(qty, unit, pantry_entry["unit"])
+        if converted is not None:
+            est_cost = round(converted * pantry_entry["unit_cost"], 2)
+
+    return RecipeIngredientOut(
+        id=item["id"],
+        ingredient_id=iid,
+        name=display_name,
+        quantity=qty,
+        unit=unit,
+        matched_pantry_id=pantry_entry["id"] if pantry_entry else None,
+        estimated_cost=est_cost,
     )
-    costs: Dict[str, float] = {}
-    for row in result.data or []:
-        key = f"{str(row['name']).strip().lower()}|{str(row['unit']).strip().lower()}"
-        if key in costs:
-            continue
-        quantity = float(row["quantity"])
-        if quantity > 0:
-            costs[key] = float(row["cost"]) / quantity
-    return costs
-
-
-def _recipe_cost(ingredients: list, costs: Dict[str, float], pantry_map: Dict[str, str]) -> Optional[float]:
-    total = 0.0
-    matched = False
-    for item in ingredients:
-        name = pantry_map.get(item["ingredient_id"], item.get("name", ""))
-        key = f"{name.strip().lower()}|{item['unit'].strip().lower()}"
-        unit_cost = costs.get(key)
-        if unit_cost is None:
-            continue
-        matched = True
-        total += unit_cost * float(item["quantity"])
-    return round(total, 2) if matched else None
 
 
 def _pantry_out(row: dict) -> PantryOut:
@@ -218,26 +339,40 @@ def _pantry_out(row: dict) -> PantryOut:
     )
 
 
-def _recipe_out(row: dict, costs: Dict[str, float], pantry_map: Dict[str, str]) -> RecipeOut:
-    ingredients = row.get("recipe_ingredients") or []
+def _recipe_out(row: dict, by_id: Dict[str, dict], by_name: Dict[str, dict]) -> RecipeOut:
+    raw_ingredients = row.get("recipe_ingredients") or []
+    ingredients = [_recipe_ingredient_out(item, by_id, by_name) for item in raw_ingredients]
+    matched_costs = [i.estimated_cost for i in ingredients if i.estimated_cost is not None]
+    total_cost = round(sum(matched_costs), 2) if matched_costs else None
+
+    raw_steps = row.get("steps") or []
+    steps: List[RecipeStep] = []
+    if isinstance(raw_steps, list):
+        for idx, st in enumerate(raw_steps, start=1):
+            if isinstance(st, dict) and str(st.get("instruction", "")).strip():
+                steps.append(
+                    RecipeStep(
+                        step_number=int(st.get("step_number") or idx),
+                        instruction=str(st["instruction"]).strip(),
+                        image_url=st.get("image_url") or None,
+                    )
+                )
+
     return RecipeOut(
         id=row["id"],
         name=row["name"],
         category=row.get("category", "Other"),
+        image_url=row.get("image_url"),
         description=row.get("description"),
+        yield_text=row.get("yield_text"),
+        oven_temp_c=row.get("oven_temp_c"),
+        baking_duration_min=row.get("baking_duration_min"),
+        oven_mode=row.get("oven_mode"),
         selling_price=None if row.get("selling_price") is None else float(row["selling_price"]),
         notes=row.get("notes"),
-        ingredients=[
-            RecipeIngredientOut(
-                id=item["id"],
-                ingredient_id=item["ingredient_id"],
-                name=pantry_map.get(item["ingredient_id"], item.get("name", "Unknown")),
-                quantity=float(item["quantity"]),
-                unit=item["unit"],
-            )
-            for item in ingredients
-        ],
-        estimated_cost=_recipe_cost(ingredients, costs, pantry_map),
+        ingredients=ingredients,
+        steps=steps,
+        estimated_cost=total_cost,
         created_at=row.get("created_at", ""),
         updated_at=row.get("updated_at", ""),
     )
@@ -313,23 +448,81 @@ def delete_pantry(item_id: str, user_id: str = Depends(_current_user_id)):
     return {"ok": True}
 
 
+def _build_recipe_payload(body: RecipeIn) -> dict:
+    steps_payload = [
+        {
+            "step_number": idx,
+            "instruction": step.instruction.strip(),
+            "image_url": step.image_url or None,
+        }
+        for idx, step in enumerate(body.steps, start=1)
+        if step.instruction.strip()
+    ]
+    return {
+        "name": body.name.strip(),
+        "category": body.category.strip(),
+        "image_url": body.image_url or None,
+        "description": body.description.strip() if body.description else None,
+        "yield_text": body.yield_text.strip() if body.yield_text else None,
+        "oven_temp_c": body.oven_temp_c,
+        "baking_duration_min": body.baking_duration_min,
+        "oven_mode": body.oven_mode.strip() if body.oven_mode else None,
+        "selling_price": body.selling_price,
+        "notes": body.notes.strip() if body.notes else None,
+        "steps": steps_payload,
+    }
+
+
+def _build_ingredient_rows(recipe_id: str, items: List[RecipeIngredientIn], by_name: Dict[str, dict]) -> List[dict]:
+    rows = []
+    for item in items:
+        clean_name = item.name.strip()
+        matched = by_name.get(clean_name.lower())
+        linked_id = item.ingredient_id or (matched["id"] if matched else None)
+        rows.append(
+            {
+                "recipe_id": recipe_id,
+                "ingredient_id": linked_id,
+                "name": clean_name,
+                "quantity": item.quantity,
+                "unit": item.unit.strip(),
+            }
+        )
+    return rows
+
+
+@app.get("/pantry-prices")
+def get_pantry_prices(user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    _, by_name = _pantry_lookup(sb, user_id)
+    return [
+        {
+            "id": entry["id"],
+            "name": entry["name"],
+            "unit": entry["unit"],
+            "unit_cost": entry["unit_cost"],
+        }
+        for entry in by_name.values()
+        if entry.get("unit_cost") is not None
+    ]
+
+
 @app.get("/recipes", response_model=List[RecipeOut])
 def list_recipes(user_id: str = Depends(_current_user_id)):
     sb = get_supabase()
     try:
         result = (
             sb.table("recipes")
-            .select("id, name, category, description, selling_price, notes, created_at, updated_at, recipe_ingredients(id, ingredient_id, quantity, unit)")
+            .select(RECIPE_SELECT_COLS)
             .eq("user_id", user_id)
-            .order("created_at", desc=True)
+            .order("updated_at", desc=True)
             .execute()
         )
-        costs = _unit_costs(sb, user_id)
-        pantry_res = sb.table("pantry_items").select("id, name").eq("user_id", user_id).execute()
-        pantry_map = {row["id"]: row["name"] for row in (pantry_res.data or [])}
+        by_id, by_name = _pantry_lookup(sb, user_id)
     except Exception as exc:
         raise _missing_table_error(exc, "recipes")
-    return [_recipe_out(row, costs, pantry_map) for row in (result.data or [])]
+    return [_recipe_out(row, by_id, by_name) for row in (result.data or [])]
+
 
 @app.get("/recipes/{recipe_id}", response_model=RecipeOut)
 def get_recipe(recipe_id: str, user_id: str = Depends(_current_user_id)):
@@ -337,7 +530,7 @@ def get_recipe(recipe_id: str, user_id: str = Depends(_current_user_id)):
     try:
         result = (
             sb.table("recipes")
-            .select("id, name, category, description, selling_price, notes, created_at, updated_at, recipe_ingredients(id, ingredient_id, quantity, unit)")
+            .select(RECIPE_SELECT_COLS)
             .eq("id", recipe_id)
             .eq("user_id", user_id)
             .maybe_single()
@@ -345,109 +538,76 @@ def get_recipe(recipe_id: str, user_id: str = Depends(_current_user_id)):
         )
         if not result.data:
             raise _auth_error("Recipe not found", 404)
-        costs = _unit_costs(sb, user_id)
-        pantry_res = sb.table("pantry_items").select("id, name").eq("user_id", user_id).execute()
-        pantry_map = {row["id"]: row["name"] for row in (pantry_res.data or [])}
+        by_id, by_name = _pantry_lookup(sb, user_id)
     except HTTPException:
         raise
     except Exception as exc:
         raise _missing_table_error(exc, "recipes")
-    return _recipe_out(result.data, costs, pantry_map)
+    return _recipe_out(result.data, by_id, by_name)
+
 
 @app.post("/recipes", response_model=RecipeOut)
 def add_recipe(body: RecipeIn, user_id: str = Depends(_current_user_id)):
     sb = get_supabase()
     try:
-        created = (
-            sb.table("recipes")
-            .insert(
-                {
-                    "user_id": user_id,
-                    "name": body.name.strip(),
-                    "category": body.category.strip(),
-                    "description": body.description,
-                    "selling_price": body.selling_price,
-                    "notes": body.notes,
-                }
-            )
-            .execute()
-        )
+        payload = _build_recipe_payload(body)
+        payload["user_id"] = user_id
+        created = sb.table("recipes").insert(payload).execute()
         rows = created.data or []
         if not rows:
             raise _auth_error("Could not save that recipe.")
         recipe_id = rows[0]["id"]
-        ingredients = (
-            sb.table("recipe_ingredients")
-            .insert(
-                [
-                    {
-                        "recipe_id": recipe_id,
-                        "ingredient_id": item.ingredient_id,
-                        "quantity": item.quantity,
-                        "unit": item.unit.strip(),
-                    }
-                    for item in body.ingredients
-                ]
-            )
-            .execute()
-        )
-        
+
+        by_id, by_name = _pantry_lookup(sb, user_id)
+        ing_rows = _build_ingredient_rows(recipe_id, body.ingredients, by_name)
+        sb.table("recipe_ingredients").insert(ing_rows).execute()
+
         result = (
             sb.table("recipes")
-            .select("id, name, category, description, selling_price, notes, created_at, updated_at, recipe_ingredients(id, ingredient_id, quantity, unit)")
+            .select(RECIPE_SELECT_COLS)
             .eq("id", recipe_id)
             .execute()
         )
-        costs = _unit_costs(sb, user_id)
-        pantry_res = sb.table("pantry_items").select("id, name").eq("user_id", user_id).execute()
-        pantry_map = {row["id"]: row["name"] for row in (pantry_res.data or [])}
     except HTTPException:
         raise
     except Exception as exc:
         raise _missing_table_error(exc, "recipes")
-    return _recipe_out(result.data[0], costs, pantry_map)
+    return _recipe_out(result.data[0], by_id, by_name)
+
 
 @app.put("/recipes/{recipe_id}", response_model=RecipeOut)
 def update_recipe(recipe_id: str, body: RecipeIn, user_id: str = Depends(_current_user_id)):
     sb = get_supabase()
     try:
-        updated = sb.table("recipes").update({
-            "name": body.name.strip(),
-            "category": body.category.strip(),
-            "description": body.description,
-            "selling_price": body.selling_price,
-            "notes": body.notes,
-        }).eq("id", recipe_id).eq("user_id", user_id).execute()
-        
+        payload = _build_recipe_payload(body)
+        payload["updated_at"] = datetime.now(timezone.utc).isoformat()
+        updated = (
+            sb.table("recipes")
+            .update(payload)
+            .eq("id", recipe_id)
+            .eq("user_id", user_id)
+            .execute()
+        )
+
         if not updated.data:
-            raise _auth_error("Could not find recipe.")
-            
+            raise _auth_error("Could not find recipe.", 404)
+
+        by_id, by_name = _pantry_lookup(sb, user_id)
         sb.table("recipe_ingredients").delete().eq("recipe_id", recipe_id).execute()
-        
-        ingredients = sb.table("recipe_ingredients").insert([
-            {
-                "recipe_id": recipe_id,
-                "ingredient_id": item.ingredient_id,
-                "quantity": item.quantity,
-                "unit": item.unit.strip(),
-            }
-            for item in body.ingredients
-        ]).execute()
-        
+        ing_rows = _build_ingredient_rows(recipe_id, body.ingredients, by_name)
+        sb.table("recipe_ingredients").insert(ing_rows).execute()
+
         result = (
             sb.table("recipes")
-            .select("id, name, category, description, selling_price, notes, created_at, updated_at, recipe_ingredients(id, ingredient_id, quantity, unit)")
+            .select(RECIPE_SELECT_COLS)
             .eq("id", recipe_id)
             .execute()
         )
-        costs = _unit_costs(sb, user_id)
-        pantry_res = sb.table("pantry_items").select("id, name").eq("user_id", user_id).execute()
-        pantry_map = {row["id"]: row["name"] for row in (pantry_res.data or [])}
     except HTTPException:
         raise
     except Exception as exc:
         raise _missing_table_error(exc, "recipes")
-    return _recipe_out(result.data[0], costs, pantry_map)
+    return _recipe_out(result.data[0], by_id, by_name)
 
 
 @app.delete("/recipes/{recipe_id}")
@@ -464,35 +624,23 @@ def delete_recipe(recipe_id: str, user_id: str = Depends(_current_user_id)):
 def list_recipe_ingredients(recipe_id: str, user_id: str = Depends(_current_user_id)):
     sb = get_supabase()
     try:
-        # First verify the recipe belongs to the user
         recipe_res = sb.table("recipes").select("id").eq("id", recipe_id).eq("user_id", user_id).maybe_single().execute()
         if not recipe_res.data:
             raise _auth_error("Recipe not found.", 404)
-            
+
         result = (
             sb.table("recipe_ingredients")
-            .select("id, ingredient_id, quantity, unit")
+            .select("id, ingredient_id, name, quantity, unit")
             .eq("recipe_id", recipe_id)
             .execute()
         )
-        
-        pantry_res = sb.table("pantry_items").select("id, name").eq("user_id", user_id).execute()
-        pantry_map = {row["id"]: row["name"] for row in (pantry_res.data or [])}
+        by_id, by_name = _pantry_lookup(sb, user_id)
     except HTTPException:
         raise
     except Exception as exc:
         raise _missing_table_error(exc, "recipe_ingredients")
-        
-    return [
-        RecipeIngredientOut(
-            id=item["id"],
-            ingredient_id=item["ingredient_id"],
-            name=pantry_map.get(item["ingredient_id"], "Unknown"),
-            quantity=float(item["quantity"]),
-            unit=item["unit"],
-        )
-        for item in (result.data or [])
-    ]
+
+    return [_recipe_ingredient_out(item, by_id, by_name) for item in (result.data or [])]
 
 
 @app.post("/recipes/{recipe_id}/ingredients", response_model=RecipeIngredientOut)
@@ -502,40 +650,28 @@ def add_recipe_ingredient(recipe_id: str, body: RecipeIngredientIn, user_id: str
         recipe_res = sb.table("recipes").select("id").eq("id", recipe_id).eq("user_id", user_id).maybe_single().execute()
         if not recipe_res.data:
             raise _auth_error("Recipe not found.", 404)
-            
-        inserted = sb.table("recipe_ingredients").insert({
-            "recipe_id": recipe_id,
-            "ingredient_id": body.ingredient_id,
-            "quantity": body.quantity,
-            "unit": body.unit.strip(),
-        }).execute()
-        
+
+        by_id, by_name = _pantry_lookup(sb, user_id)
+        row_payload = _build_ingredient_rows(recipe_id, [body], by_name)[0]
+        inserted = sb.table("recipe_ingredients").insert(row_payload).execute()
+
         rows = inserted.data or []
         if not rows:
             raise _auth_error("Could not save recipe ingredient.")
-            
-        # Fetch it back with the pantry item name
+
         result = (
             sb.table("recipe_ingredients")
-            .select("id, ingredient_id, quantity, unit")
+            .select("id, ingredient_id, name, quantity, unit")
             .eq("id", rows[0]["id"])
             .execute()
         )
         item = result.data[0]
-        pantry_res = sb.table("pantry_items").select("id, name").eq("id", item["ingredient_id"]).maybe_single().execute()
-        pantry_name = pantry_res.data["name"] if pantry_res.data else "Unknown"
     except HTTPException:
         raise
     except Exception as exc:
         raise _missing_table_error(exc, "recipe_ingredients")
-        
-    return RecipeIngredientOut(
-        id=item["id"],
-        ingredient_id=item["ingredient_id"],
-        name=pantry_name,
-        quantity=float(item["quantity"]),
-        unit=item["unit"],
-    )
+
+    return _recipe_ingredient_out(item, by_id, by_name)
 
 
 @app.put("/recipes/{recipe_id}/ingredients/{recipe_ingredient_id}", response_model=RecipeIngredientOut)
@@ -545,39 +681,36 @@ def update_recipe_ingredient(recipe_id: str, recipe_ingredient_id: str, body: Re
         recipe_res = sb.table("recipes").select("id").eq("id", recipe_id).eq("user_id", user_id).maybe_single().execute()
         if not recipe_res.data:
             raise _auth_error("Recipe not found.", 404)
-            
+
+        by_id, by_name = _pantry_lookup(sb, user_id)
+        clean_name = body.name.strip()
+        matched = by_name.get(clean_name.lower())
+        linked_id = body.ingredient_id or (matched["id"] if matched else None)
+
         updated = sb.table("recipe_ingredients").update({
-            "ingredient_id": body.ingredient_id,
+            "ingredient_id": linked_id,
+            "name": clean_name,
             "quantity": body.quantity,
             "unit": body.unit.strip(),
         }).eq("id", recipe_ingredient_id).eq("recipe_id", recipe_id).execute()
-        
+
         rows = updated.data or []
         if not rows:
-            raise _auth_error("Could not find recipe ingredient.")
-            
-        # Fetch it back with the pantry item name
+            raise _auth_error("Could not find recipe ingredient.", 404)
+
         result = (
             sb.table("recipe_ingredients")
-            .select("id, ingredient_id, quantity, unit")
+            .select("id, ingredient_id, name, quantity, unit")
             .eq("id", recipe_ingredient_id)
             .execute()
         )
         item = result.data[0]
-        pantry_res = sb.table("pantry_items").select("id, name").eq("id", item["ingredient_id"]).maybe_single().execute()
-        pantry_name = pantry_res.data["name"] if pantry_res.data else "Unknown"
     except HTTPException:
         raise
     except Exception as exc:
         raise _missing_table_error(exc, "recipe_ingredients")
-        
-    return RecipeIngredientOut(
-        id=item["id"],
-        ingredient_id=item["ingredient_id"],
-        name=pantry_name,
-        quantity=float(item["quantity"]),
-        unit=item["unit"],
-    )
+
+    return _recipe_ingredient_out(item, by_id, by_name)
 
 
 @app.delete("/recipes/{recipe_id}/ingredients/{recipe_ingredient_id}")
@@ -986,6 +1119,8 @@ async def chat_with_ai(body: ChatIn, user_id: str = Depends(_current_user_id)):
 # CUSTOMERS MODULE
 # -----------------------------------------------------------------------------
 
+import base64
+import json as _json
 import re as _re
 
 class CustomerIn(BaseModel):
@@ -1004,21 +1139,60 @@ class CustomerIn(BaseModel):
             raise ValueError("Enter a valid phone number (7–15 digits).")
         return cleaned
 
-class CustomerOut(CustomerIn):
+
+class CustomerOut(BaseModel):
     id: str
+    name: str
+    phone: str = ""
+    email: Optional[str] = None
+    address: Optional[str] = None
+    notes: Optional[str] = None
     created_at: str
     updated_at: str
+    source: str = "saved"
+    order_count: int = 0
+    total_spent: float = 0.0
+    last_order_date: Optional[str] = None
 
-def _customer_out(row: dict) -> CustomerOut:
+
+def _encode_order_customer_id(name: str, phone: str) -> str:
+    payload = _json.dumps({"n": name, "p": phone}, separators=(",", ":")).encode("utf-8")
+    token = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+    return f"order-{token}"
+
+
+def _decode_order_customer_id(customer_id: str) -> Optional[tuple[str, str]]:
+    if not customer_id.startswith("order-"):
+        return None
+    token = customer_id[len("order-"):]
+    padding = "=" * (-len(token) % 4)
+    try:
+        data = _json.loads(base64.urlsafe_b64decode(token + padding).decode("utf-8"))
+        return str(data.get("n", "")), str(data.get("p", ""))
+    except Exception:
+        return None
+
+
+def _customer_out(
+    row: dict,
+    source: str = "saved",
+    order_count: int = 0,
+    total_spent: float = 0.0,
+    last_order_date: Optional[str] = None,
+) -> CustomerOut:
     return CustomerOut(
         id=row["id"],
         name=row["name"],
-        phone=row["phone"],
+        phone=row.get("phone") or "",
         email=row.get("email"),
         address=row.get("address"),
         notes=row.get("notes"),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+        source=source,
+        order_count=order_count,
+        total_spent=round(total_spent, 2),
+        last_order_date=last_order_date,
     )
 
 @app.get("/customers", response_model=List[CustomerOut])
@@ -1026,7 +1200,94 @@ def list_customers(q: Optional[str] = None, user_id: str = Depends(_current_user
     sb = get_supabase()
     try:
         result = sb.table("customers").select("*").eq("user_id", user_id).order("created_at", desc=True).execute()
-        rows = [_customer_out(r) for r in (result.data or [])]
+        saved_rows = result.data or []
+
+        orders_rows = []
+        try:
+            orders_res = (
+                sb.table("orders")
+                .select("id, customer_name, customer_phone, price, order_date, created_at")
+                .eq("user_id", user_id)
+                .order("order_date", desc=True)
+                .execute()
+            )
+            orders_rows = orders_res.data or []
+        except Exception:
+            orders_rows = []
+
+        matched_order_ids: set[str] = set()
+        rows: List[CustomerOut] = []
+
+        for r in saved_rows:
+            c_name = (r.get("name") or "").strip().lower()
+            c_phone = _re.sub(r"\D", "", r.get("phone") or "")
+            c_orders = []
+            for o in orders_rows:
+                o_phone = _re.sub(r"\D", "", o.get("customer_phone") or "")
+                o_name = (o.get("customer_name") or "").strip().lower()
+                if (c_phone and o_phone and c_phone == o_phone) or (c_name and o_name == c_name):
+                    c_orders.append(o)
+                    if o.get("id"):
+                        matched_order_ids.add(o["id"])
+
+            total_spent = sum(float(o.get("price") or 0) for o in c_orders)
+            last_date = max((str(o.get("order_date") or "") for o in c_orders), default=None) or None
+            rows.append(
+                _customer_out(
+                    r,
+                    source="saved",
+                    order_count=len(c_orders),
+                    total_spent=total_spent,
+                    last_order_date=last_date,
+                )
+            )
+
+        # Group remaining orders not linked to a saved customer
+        order_groups: Dict[str, dict] = {}
+        for o in orders_rows:
+            if o.get("id") and o["id"] in matched_order_ids:
+                continue
+            raw_name = (o.get("customer_name") or "").strip()
+            raw_phone = (o.get("customer_phone") or "").strip()
+            if not raw_name and not raw_phone:
+                continue
+            digits = _re.sub(r"\D", "", raw_phone)
+            key = f"p:{digits}" if len(digits) >= 7 else f"n:{raw_name.lower()}"
+            grp = order_groups.get(key)
+            o_date = str(o.get("order_date") or "")
+            o_created = str(o.get("created_at") or o_date)
+            if not grp:
+                order_groups[key] = {
+                    "name": raw_name or raw_phone,
+                    "phone": raw_phone,
+                    "order_count": 1,
+                    "total_spent": float(o.get("price") or 0),
+                    "last_order_date": o_date or None,
+                    "created_at": o_created,
+                }
+            else:
+                grp["order_count"] += 1
+                grp["total_spent"] += float(o.get("price") or 0)
+                if o_date and (not grp["last_order_date"] or o_date > grp["last_order_date"]):
+                    grp["last_order_date"] = o_date
+                if raw_phone and not grp["phone"]:
+                    grp["phone"] = raw_phone
+
+        for grp in order_groups.values():
+            rows.append(
+                CustomerOut(
+                    id=_encode_order_customer_id(grp["name"], grp["phone"]),
+                    name=grp["name"],
+                    phone=grp["phone"],
+                    created_at=grp["created_at"],
+                    updated_at=grp["created_at"],
+                    source="order",
+                    order_count=grp["order_count"],
+                    total_spent=round(grp["total_spent"], 2),
+                    last_order_date=grp["last_order_date"],
+                )
+            )
+
         if q and q.strip():
             term = q.strip().lower()
             rows = [
@@ -1092,11 +1353,18 @@ def delete_customer(customer_id: str, user_id: str = Depends(_current_user_id)):
 def get_customer_orders(customer_id: str, user_id: str = Depends(_current_user_id)):
     sb = get_supabase()
     try:
-        cust = sb.table("customers").select("*").eq("id", customer_id).eq("user_id", user_id).maybe_single().execute()
-        if not cust.data:
-            raise _auth_error("Customer not found.", 404)
-        c_name = cust.data["name"].strip().lower()
-        c_phone = _re.sub(r"\D", "", cust.data["phone"] or "")
+        decoded = _decode_order_customer_id(customer_id)
+        if decoded is not None:
+            raw_name, raw_phone = decoded
+            c_name = raw_name.strip().lower()
+            c_phone = _re.sub(r"\D", "", raw_phone or "")
+        else:
+            cust = sb.table("customers").select("*").eq("id", customer_id).eq("user_id", user_id).maybe_single().execute()
+            if not cust.data:
+                raise _auth_error("Customer not found.", 404)
+            c_name = (cust.data["name"] or "").strip().lower()
+            c_phone = _re.sub(r"\D", "", cust.data["phone"] or "")
+
         orders_res = sb.table("orders").select("*").eq("user_id", user_id).order("order_date", desc=True).execute()
         matched = []
         for row in (orders_res.data or []):

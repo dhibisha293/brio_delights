@@ -60,25 +60,66 @@ export type PantryItem = {
   purchased_at: string;
 };
 
+export type RecipeStep = {
+  step_number: number;
+  instruction: string;
+  image_url?: string | null;
+};
+
 export type RecipeIngredient = {
   id?: string;
-  ingredient_id: string;
-  name?: string;
+  ingredient_id?: string | null;
+  name: string;
   quantity: number;
   unit: string;
+  matched_pantry_id?: string | null;
+  estimated_cost?: number | null;
 };
 
 export type Recipe = {
   id: string;
   name: string;
   category: string;
+  image_url: string | null;
   description: string | null;
+  yield_text: string | null;
+  oven_temp_c: number | null;
+  baking_duration_min: number | null;
+  oven_mode: string | null;
   selling_price: number | null;
   notes: string | null;
   ingredients: RecipeIngredient[];
+  steps: RecipeStep[];
   estimated_cost: number | null;
   created_at: string;
   updated_at: string;
+};
+
+export type RecipePayload = {
+  name: string;
+  category: string;
+  image_url: string | null;
+  description: string | null;
+  yield_text: string | null;
+  oven_temp_c: number | null;
+  baking_duration_min: number | null;
+  oven_mode: string | null;
+  selling_price: number | null;
+  notes: string | null;
+  ingredients: Array<{
+    name: string;
+    ingredient_id?: string | null;
+    quantity: number;
+    unit: string;
+  }>;
+  steps: RecipeStep[];
+};
+
+export type PantryPriceInfo = {
+  id: string | null;
+  name: string;
+  unit: string;
+  unit_cost: number;
 };
 
 export function listPantry() {
@@ -96,6 +137,10 @@ export function deletePantry(id: string) {
   return request<{ ok: boolean }>(`/pantry/${id}`, { method: "DELETE" });
 }
 
+export function getPantryPrices() {
+  return request<PantryPriceInfo[]>("/pantry-prices");
+}
+
 export function listRecipes() {
   return request<Recipe[]>("/recipes");
 }
@@ -104,28 +149,14 @@ export function getRecipe(id: string) {
   return request<Recipe>(`/recipes/${id}`);
 }
 
-export function addRecipe(body: {
-  name: string;
-  category: string;
-  description: string | null;
-  selling_price: number | null;
-  notes: string | null;
-  ingredients: RecipeIngredient[];
-}) {
+export function addRecipe(body: RecipePayload) {
   return request<Recipe>("/recipes", {
     method: "POST",
     body: JSON.stringify(body),
   });
 }
 
-export function updateRecipe(id: string, body: {
-  name: string;
-  category: string;
-  description: string | null;
-  selling_price: number | null;
-  notes: string | null;
-  ingredients: RecipeIngredient[];
-}) {
+export function updateRecipe(id: string, body: RecipePayload) {
   return request<Recipe>(`/recipes/${id}`, {
     method: "PUT",
     body: JSON.stringify(body),
@@ -140,14 +171,14 @@ export function listRecipeIngredients(recipeId: string) {
   return request<RecipeIngredient[]>(`/recipes/${recipeId}/ingredients`);
 }
 
-export function addRecipeIngredient(recipeId: string, body: { ingredient_id: string; quantity: number; unit: string }) {
+export function addRecipeIngredient(recipeId: string, body: { name: string; ingredient_id?: string | null; quantity: number; unit: string }) {
   return request<RecipeIngredient>(`/recipes/${recipeId}/ingredients`, {
     method: "POST",
     body: JSON.stringify(body),
   });
 }
 
-export function updateRecipeIngredient(recipeId: string, ingredientId: string, body: { ingredient_id: string; quantity: number; unit: string }) {
+export function updateRecipeIngredient(recipeId: string, ingredientId: string, body: { name: string; ingredient_id?: string | null; quantity: number; unit: string }) {
   return request<RecipeIngredient>(`/recipes/${recipeId}/ingredients/${ingredientId}`, {
     method: "PUT",
     body: JSON.stringify(body),
@@ -305,6 +336,10 @@ export type Customer = {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  source?: "saved" | "order";
+  order_count?: number;
+  total_spent?: number;
+  last_order_date?: string | null;
 };
 
 export type CustomerIn = {

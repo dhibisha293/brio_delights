@@ -284,3 +284,24 @@ alter table public.profiles add column if not exists notifications_enabled boole
 alter table public.profiles add column if not exists updated_at timestamptz not null default now();
 
 notify pgrst, 'reload schema';
+
+-- --------------------------------------------------------
+-- REDESIGN RECIPES MODULE (Manual Ingredients, Steps, Baking Details)
+-- --------------------------------------------------------
+
+alter table public.recipes add column if not exists image_url text;
+alter table public.recipes add column if not exists yield_text text;
+alter table public.recipes add column if not exists oven_temp_c integer check (oven_temp_c is null or oven_temp_c >= 0);
+alter table public.recipes add column if not exists baking_duration_min integer check (baking_duration_min is null or baking_duration_min >= 0);
+alter table public.recipes add column if not exists oven_mode text;
+alter table public.recipes add column if not exists steps jsonb not null default '[]'::jsonb;
+
+alter table public.recipe_ingredients add column if not exists name text;
+alter table public.recipe_ingredients alter column ingredient_id drop not null;
+alter table public.recipe_ingredients drop constraint if exists recipe_ingredients_recipe_id_ingredient_id_key;
+alter table public.recipe_ingredients drop constraint if exists recipe_ingredients_ingredient_id_fkey;
+alter table public.recipe_ingredients
+  add constraint recipe_ingredients_ingredient_id_fkey
+  foreign key (ingredient_id) references public.ingredients (id) on delete set null;
+
+notify pgrst, 'reload schema';

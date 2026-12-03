@@ -1,47 +1,189 @@
-import { useEffect, useState } from "react";
-import { Plus, Trash2, Edit2, Eye, Search, BookOpen, AlertCircle, Package } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  listRecipes,
+  AlertCircle,
+  ArrowLeft,
+  BookOpen,
+  ChefHat,
+  Clock,
+  Edit2,
+  Eye,
+  Flame,
+  ImagePlus,
+  Plus,
+  Scale,
+  Search,
+  Sparkles,
+  Thermometer,
+  Trash2,
+  UtensilsCrossed,
+  X,
+} from "lucide-react";
+import {
   addRecipe,
-  updateRecipe,
   deleteRecipe,
-  listIngredients,
+  getPantryPrices,
+  listRecipes,
+  updateRecipe,
+  type PantryPriceInfo,
   type Recipe,
-  type Ingredient,
+  type RecipePayload,
 } from "../api";
 
-const UNITS = ["g", "kg", "ml", "L", "piece", "packet", "box"];
-const CATEGORIES = ["Cake", "Cupcake", "Cookie", "Puff", "Dessert", "Other"];
+const RECIPE_CATEGORIES = [
+  "Cake",
+  "Brownies",
+  "Cookies",
+  "Desserts",
+  "Cupcakes",
+  "Pastries",
+  "Breads",
+  "Other",
+];
 
-function rupees(value: number | null | undefined) {
+const MEASUREMENT_UNITS = [
+  "g",
+  "kg",
+  "ml",
+  "litre",
+  "tsp",
+  "tbsp",
+  "pieces",
+  "cups",
+  "pinch",
+  "oz",
+  "packet",
+  "box",
+];
+
+const OVEN_MODES = [
+  "Convection",
+  "Conventional",
+  "Top & Bottom",
+  "Fan Assisted",
+  "Grill",
+  "Air Fryer",
+  "No Bake",
+  "Steamed",
+];
+
+function formatDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function rupees(value: number | null | undefined): string {
   if (value == null) return "—";
   return `₹${value.toFixed(2)}`;
 }
 
+function normalizeUnit(unit: string): string {
+  const u = unit.trim().toLowerCase();
+  if (["l", "litre", "litres", "liter", "liters"].includes(u)) return "litre";
+  if (["pc", "pcs", "piece", "pieces"].includes(u)) return "pieces";
+  if (["cup", "cups"].includes(u)) return "cups";
+  return u;
+}
+
+function convertQty(qty: number, fromUnit: string, toUnit: string): number | null {
+  const fu = normalizeUnit(fromUnit);
+  const tu = normalizeUnit(toUnit);
+  if (fu === tu) return qty;
+  if (fu === "g" && tu === "kg") return qty / 1000;
+  if (fu === "kg" && tu === "g") return qty * 1000;
+  if (fu === "ml" && tu === "litre") return qty / 1000;
+  if (fu === "litre" && tu === "ml") return qty * 1000;
+  return null;
+}
+
+function estimateIngredientCost(
+  name: string,
+  quantityStr: string,
+  unit: string,
+  priceMap: Map<string, PantryPriceInfo>
+): { matched: boolean; cost: number | null } {
+  const key = name.trim().toLowerCase();
+  if (!key) return { matched: false, cost: null };
+  const entry = priceMap.get(key);
+  if (!entry) return { matched: false, cost: null };
+  const qty = Number(quantityStr);
+  if (!Number.isFinite(qty) || qty <= 0) return { matched: true, cost: null };
+  const converted = convertQty(qty, unit, entry.unit);
+  if (converted == null) return { matched: true, cost: null };
+  return { matched: true, cost: Math.round(converted * entry.unit_cost * 100) / 100 };
+}
+
+async function compressImageToDataUrl(
+  file: File,
+  maxWidth = 960,
+  quality = 0.82
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image file."));
+      img.onload = () => {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const width = Math.round(img.width * scale);
+        const height = Math.round(img.height * scale);
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function RecipesPanel() {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
-  const [pantryItems, setPantryItems] = useState<Ingredient[]>([]);
+  const [pantryPrices, setPantryPrices] = useState<PantryPriceInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<string>("All");
 
   const [view, setView] = useState<"list" | "form" | "view">("list");
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
   const [viewingRecipe, setViewingRecipe] = useState<Recipe | null>(null);
   const [recipeToDelete, setRecipeToDelete] = useState<Recipe | null>(null);
 
+  const pantryPriceMap = useMemo(() => {
+    const map = new Map<string, PantryPriceInfo>();
+    for (const item of pantryPrices) {
+      map.set(item.name.trim().toLowerCase(), item);
+    }
+    return map;
+  }, [pantryPrices]);
+
   async function loadData() {
     setLoading(true);
+    setError("");
     try {
-      const [recipesData, pantryData] = await Promise.all([
+      const [recipesData, pricesData] = await Promise.all([
         listRecipes(),
-        listIngredients(),
+        getPantryPrices().catch(() => [] as PantryPriceInfo[]),
       ]);
       setRecipes(recipesData);
-      setPantryItems(pantryData);
-    } catch (err) {
-      setError("Failed to load recipes.");
+      setPantryPrices(pricesData);
+    } catch (err: any) {
+      setError(err?.message || "Failed to load recipes.");
     } finally {
       setLoading(false);
     }
@@ -54,34 +196,52 @@ export default function RecipesPanel() {
   async function handleDeleteConfirm(id: string) {
     try {
       await deleteRecipe(id);
+      if (viewingRecipe?.id === id) {
+        setViewingRecipe(null);
+        setView("list");
+      }
       await loadData();
-    } catch {
-      alert("Failed to delete recipe.");
+    } catch (err: any) {
+      setError(err?.message || "Failed to delete recipe.");
     } finally {
       setRecipeToDelete(null);
     }
   }
 
-  const filteredRecipes = recipes.filter((r) => {
-    const q = searchQuery.toLowerCase();
-    return (
-      r.name.toLowerCase().includes(q) || r.category.toLowerCase().includes(q)
-    );
-  });
+  const availableCategories = useMemo(() => {
+    const extras = recipes
+      .map((r) => r.category)
+      .filter((c) => c && !RECIPE_CATEGORIES.includes(c));
+    return ["All", ...RECIPE_CATEGORIES, ...Array.from(new Set(extras))];
+  }, [recipes]);
+
+  const filteredRecipes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return recipes.filter((r) => {
+      const matchesCategory =
+        selectedCategory === "All" ||
+        r.category.toLowerCase() === selectedCategory.toLowerCase();
+      const matchesSearch =
+        !q ||
+        r.name.toLowerCase().includes(q) ||
+        (r.description || "").toLowerCase().includes(q);
+      return matchesCategory && matchesSearch;
+    });
+  }, [recipes, searchQuery, selectedCategory]);
 
   if (view === "form") {
     return (
       <RecipeForm
         initialData={editingRecipe}
-        pantryItems={pantryItems}
+        pantryPriceMap={pantryPriceMap}
         onClose={() => {
           setView("list");
           setEditingRecipe(null);
         }}
-        onSuccess={() => {
+        onSuccess={async () => {
           setView("list");
           setEditingRecipe(null);
-          loadData();
+          await loadData();
         }}
       />
     );
@@ -89,541 +249,968 @@ export default function RecipesPanel() {
 
   if (view === "view" && viewingRecipe) {
     return (
-      <RecipeView
-        recipe={viewingRecipe}
-        onClose={() => setView("list")}
-        onEdit={() => {
-          setEditingRecipe(viewingRecipe);
-          setView("form");
-        }}
-        onDelete={() => setRecipeToDelete(viewingRecipe)}
-      />
+      <>
+        <RecipeView
+          recipe={viewingRecipe}
+          onClose={() => {
+            setView("list");
+            setViewingRecipe(null);
+          }}
+          onEdit={() => {
+            setEditingRecipe(viewingRecipe);
+            setView("form");
+          }}
+          onDelete={() => setRecipeToDelete(viewingRecipe)}
+        />
+        {recipeToDelete && (
+          <DeleteModal
+            recipe={recipeToDelete}
+            onCancel={() => setRecipeToDelete(null)}
+            onConfirm={() => handleDeleteConfirm(recipeToDelete.id)}
+          />
+        )}
+      </>
     );
   }
 
   return (
     <div className="space-y-6">
-      {/* Toolbar */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-lav-100">
-            <BookOpen className="h-6 w-6 text-lav-600" />
+      {/* Top Toolbar */}
+      <div className="flex flex-col gap-4 rounded-3xl border border-lav-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-lav-100 text-lav-600">
+            <BookOpen className="h-6 w-6" />
           </div>
           <div>
-            <p className="text-sm font-medium text-lav-600">Total Recipes</p>
-            <p className="text-2xl font-bold text-lav-900">{recipes.length}</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-lav-600">
+              Recipe Collection
+            </p>
+            <p className="text-2xl font-bold text-lav-900">
+              {recipes.length} {recipes.length === 1 ? "Recipe" : "Recipes"}
+            </p>
           </div>
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-lav-400" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-lav-400" />
             <input
               type="text"
-              placeholder="Search recipes..."
+              placeholder="Search recipes by name..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-full border border-lav-200 bg-white py-2 pl-10 pr-4 text-sm outline-none transition-shadow focus:border-lav-400 focus:ring-2 focus:ring-lav-400/20 sm:w-64"
+              className="w-full rounded-full border border-lav-200 bg-lav-50/40 py-2.5 pl-10 pr-4 text-sm text-lav-900 outline-none transition-all placeholder:text-lav-400 focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20 sm:w-64"
             />
           </div>
           <button
+            type="button"
             onClick={() => {
               setEditingRecipe(null);
               setView("form");
             }}
-            className="flex items-center justify-center gap-2 rounded-full bg-lav-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-lav-700 shadow-sm hover:shadow"
+            className="inline-flex items-center justify-center gap-2 rounded-full bg-lav-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-lav-700"
           >
             <Plus className="h-4 w-4" />
-            Add Recipe
+            Add New Recipe
           </button>
         </div>
       </div>
 
-      {error && <p className="text-red-500 font-medium">{error}</p>}
-
-      {/* Recipe List */}
-      <div className="overflow-hidden rounded-2xl border border-lav-200 bg-white shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-lav-900">
-            <thead className="border-b border-lav-200 bg-lav-50/50">
-              <tr>
-                <th className="px-6 py-4 font-semibold">Recipe Name</th>
-                <th className="px-6 py-4 font-semibold">Category</th>
-                <th className="px-6 py-4 font-semibold text-center">Ingredients</th>
-                <th className="px-6 py-4 font-semibold">Selling Price</th>
-                <th className="px-6 py-4 text-right font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-lav-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-12 text-center text-lav-500">
-                    <div className="flex justify-center mb-4">
-                      <div className="h-8 w-8 animate-spin rounded-full border-4 border-lav-200 border-t-lav-600"></div>
-                    </div>
-                    Loading recipes...
-                  </td>
-                </tr>
-              ) : recipes.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-16 text-center">
-                    <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-lav-50 mb-4">
-                      <BookOpen className="h-8 w-8 text-lav-400" />
-                    </div>
-                    <h3 className="text-lg font-bold text-lav-900 mb-1">No recipes yet</h3>
-                    <p className="text-lav-500 mb-6">Create your first recipe to get started.</p>
-                    <button
-                      onClick={() => {
-                        setEditingRecipe(null);
-                        setView("form");
-                      }}
-                      className="inline-flex items-center gap-2 rounded-full bg-lav-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-lav-700"
-                    >
-                      <Plus className="h-4 w-4" />
-                      Add Recipe
-                    </button>
-                  </td>
-                </tr>
-              ) : filteredRecipes.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-12 text-center text-lav-500">
-                    No recipes found matching "{searchQuery}"
-                  </td>
-                </tr>
-              ) : (
-                filteredRecipes.map((recipe) => (
-                  <tr key={recipe.id} className="transition-colors hover:bg-lav-50/50 group">
-                    <td className="px-6 py-4 font-medium text-base text-lav-900">
-                      {recipe.name}
-                    </td>
-                    <td className="px-6 py-4 text-lav-700">
-                      <span className="inline-flex items-center rounded-full bg-lav-100 px-2.5 py-0.5 text-xs font-semibold text-lav-800">
-                        {recipe.category}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-center">
-                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-lav-50 text-xs font-bold text-lav-700 ring-1 ring-lav-200">
-                        {recipe.ingredients.length}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 font-semibold text-green-700">
-                      {rupees(recipe.selling_price)}
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100 sm:opacity-100">
-                        <button
-                          onClick={() => setViewingRecipe(recipe)}
-                          className="rounded-lg p-2 text-lav-600 transition-colors hover:bg-lav-100 hover:text-lav-900"
-                          title="View"
-                        >
-                          <Eye className="h-4 w-4" />
-                        </button>
-                        <button
-                          onClick={() => {
-                            setEditingRecipe(recipe);
-                            setView("form");
-                          }}
-                          className="rounded-lg p-2 text-blue-600 transition-colors hover:bg-blue-50 hover:text-blue-700"
-                          title="Edit"
-                        >
-                          <Edit2 className="h-4 w-4" />
-                        </button>
-                        <button
-                          onClick={() => setRecipeToDelete(recipe)}
-                          className="rounded-lg p-2 text-red-500 transition-colors hover:bg-red-50 hover:text-red-700"
-                          title="Delete"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+      {/* Category Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {availableCategories.map((cat) => {
+          const active = selectedCategory === cat;
+          return (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setSelectedCategory(cat)}
+              className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
+                active
+                  ? "bg-lav-600 text-white shadow-sm"
+                  : "border border-lav-200 bg-white text-lav-700 hover:border-lav-300 hover:bg-lav-50"
+              }`}
+            >
+              {cat}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Delete Confirmation Modal */}
-      {recipeToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-lav-900/40 p-4 backdrop-blur-sm">
-          <div className="relative w-full max-w-md overflow-hidden rounded-3xl bg-white p-6 shadow-xl ring-1 ring-lav-200">
-            <h2 className="mb-2 text-xl font-bold text-lav-900 flex items-center gap-2">
-              <AlertCircle className="h-5 w-5 text-red-500" />
-              Delete Recipe
-            </h2>
-            <p className="mb-6 text-sm text-lav-700">
-              Are you sure you want to delete <strong>{recipeToDelete.name}</strong>? This will remove all ingredient references but will <strong>not</strong> affect your pantry stock.
-            </p>
-            <div className="flex justify-end gap-3 mt-6">
-              <button
-                onClick={() => setRecipeToDelete(null)}
-                className="rounded-full bg-lav-50 px-5 py-2.5 text-sm font-semibold text-lav-700 hover:bg-lav-100"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDeleteConfirm(recipeToDelete.id)}
-                className="rounded-full bg-red-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-600 shadow-sm"
-              >
-                Yes, delete
-              </button>
-            </div>
-          </div>
+      {error && (
+        <div className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {error}
         </div>
+      )}
+
+      {/* Recipe Cards Grid */}
+      {loading ? (
+        <div className="flex flex-col items-center justify-center rounded-3xl border border-lav-200 bg-white py-16 text-lav-600 shadow-sm">
+          <div className="mb-4 h-9 w-9 animate-spin rounded-full border-4 border-lav-200 border-t-lav-600" />
+          <p className="text-sm font-medium">Loading your recipes…</p>
+        </div>
+      ) : recipes.length === 0 ? (
+        <div className="rounded-3xl border border-lav-200 bg-white px-6 py-16 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-lav-50 text-lav-500">
+            <ChefHat className="h-8 w-8" />
+          </div>
+          <h3 className="text-lg font-bold text-lav-900">No recipes yet</h3>
+          <p className="mx-auto mt-1 max-w-sm text-sm text-lav-600">
+            Start building your bakery recipe book with ingredients, step-by-step instructions, and baking temperatures.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingRecipe(null);
+              setView("form");
+            }}
+            className="mt-6 inline-flex items-center gap-2 rounded-full bg-lav-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-lav-700"
+          >
+            <Plus className="h-4 w-4" />
+            Add New Recipe
+          </button>
+        </div>
+      ) : filteredRecipes.length === 0 ? (
+        <div className="rounded-3xl border border-lav-200 bg-white px-6 py-14 text-center shadow-sm">
+          <p className="text-sm font-medium text-lav-600">
+            No recipes found matching{" "}
+            {searchQuery ? `"${searchQuery}"` : "the selected category"}.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery("");
+              setSelectedCategory("All");
+            }}
+            className="mt-4 rounded-full bg-lav-50 px-4 py-2 text-xs font-semibold text-lav-700 hover:bg-lav-100"
+          >
+            Reset filters
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredRecipes.map((recipe) => (
+            <article
+              key={recipe.id}
+              onClick={() => {
+                setViewingRecipe(recipe);
+                setView("view");
+              }}
+              className="group flex cursor-pointer flex-col overflow-hidden rounded-3xl border border-lav-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-lav-300 hover:shadow-md"
+            >
+              {/* Card Image */}
+              <div className="relative aspect-[16/10] w-full overflow-hidden bg-lav-50">
+                {recipe.image_url ? (
+                  <img
+                    src={recipe.image_url}
+                    alt={recipe.name}
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
+                ) : (
+                  <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-lav-50 to-lav-100 text-lav-400">
+                    <ChefHat className="h-10 w-10 stroke-[1.5]" />
+                    <span className="mt-1.5 text-xs font-medium text-lav-500">
+                      No photo added
+                    </span>
+                  </div>
+                )}
+                <span className="absolute left-3 top-3 rounded-full bg-white/95 px-3 py-1 text-xs font-semibold text-lav-800 shadow-sm backdrop-blur-sm">
+                  {recipe.category}
+                </span>
+              </div>
+
+              {/* Card Body */}
+              <div className="flex flex-1 flex-col p-5">
+                <h3
+                  className="line-clamp-1 text-lg font-bold text-lav-900"
+                  style={{ fontFamily: "var(--serif)" }}
+                >
+                  {recipe.name}
+                </h3>
+                {recipe.description ? (
+                  <p className="mt-1 line-clamp-2 text-sm text-lav-600">
+                    {recipe.description}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs italic text-lav-400">
+                    {recipe.ingredients.length} ingredients
+                    {recipe.steps?.length ? ` · ${recipe.steps.length} steps` : ""}
+                  </p>
+                )}
+
+                <div className="mt-auto pt-4">
+                  <div className="flex items-center justify-between border-t border-lav-100 pt-3 text-xs text-lav-500">
+                    <span>Updated {formatDate(recipe.updated_at || recipe.created_at)}</span>
+                    {recipe.yield_text && (
+                      <span className="truncate max-w-[9rem] font-medium text-lav-700">
+                        {recipe.yield_text}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Card Actions */}
+                  <div
+                    className="mt-3 flex items-center justify-end gap-1.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewingRecipe(recipe);
+                        setView("view");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full bg-lav-50 px-3 py-1.5 text-xs font-semibold text-lav-700 transition-colors hover:bg-lav-100"
+                      title="View recipe"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingRecipe(recipe);
+                        setView("form");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full bg-lav-50 px-3 py-1.5 text-xs font-semibold text-lav-700 transition-colors hover:bg-lav-100"
+                      title="Edit recipe"
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRecipeToDelete(recipe)}
+                      className="inline-flex items-center gap-1 rounded-full bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition-colors hover:bg-red-100"
+                      title="Delete recipe"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {recipeToDelete && (
+        <DeleteModal
+          recipe={recipeToDelete}
+          onCancel={() => setRecipeToDelete(null)}
+          onConfirm={() => handleDeleteConfirm(recipeToDelete.id)}
+        />
       )}
     </div>
   );
 }
 
+function DeleteModal({
+  recipe,
+  onCancel,
+  onConfirm,
+}: {
+  recipe: Recipe;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-lav-950/40 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-3xl border border-lav-200 bg-white p-6 shadow-xl">
+        <h2 className="flex items-center gap-2 text-xl font-bold text-lav-900">
+          <AlertCircle className="h-5 w-5 text-red-500" />
+          Delete Recipe
+        </h2>
+        <p className="mt-2 text-sm text-lav-700">
+          Are you sure you want to delete <strong>{recipe.name}</strong>? This action cannot be undone and will <strong>not</strong> affect your Pantry stock.
+        </p>
+        <div className="mt-6 flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-full bg-lav-50 px-5 py-2.5 text-sm font-semibold text-lav-700 hover:bg-lav-100"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="rounded-full bg-red-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-red-600"
+          >
+            Yes, Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // -----------------------------------------------------------------------------
-// RECIPE FORM COMPONENT
+// RECIPE FORM (ADD & EDIT)
 // -----------------------------------------------------------------------------
 
-type DraftIngredient = { ingredient_id: string; quantity: string; unit: string };
+type DraftIngredient = {
+  name: string;
+  quantity: string;
+  unit: string;
+};
+
+type DraftStep = {
+  instruction: string;
+  image_url: string | null;
+};
 
 function RecipeForm({
   initialData,
-  pantryItems,
+  pantryPriceMap,
   onClose,
   onSuccess,
 }: {
   initialData: Recipe | null;
-  pantryItems: Ingredient[];
+  pantryPriceMap: Map<string, PantryPriceInfo>;
   onClose: () => void;
   onSuccess: () => void;
 }) {
+  const isEditing = !!initialData;
+
   const [name, setName] = useState(initialData?.name || "");
-  const [category, setCategory] = useState(initialData?.category || CATEGORIES[0]);
-  const [description, setDescription] = useState(initialData?.description || "");
-  const [sellingPrice, setSellingPrice] = useState(initialData?.selling_price?.toString() || "");
-  const [notes, setNotes] = useState(initialData?.notes || "");
-  
+  const [category, setCategory] = useState(
+    initialData?.category || RECIPE_CATEGORIES[0]
+  );
+  const [imageUrl, setImageUrl] = useState<string | null>(
+    initialData?.image_url || null
+  );
+  const [description, setDescription] = useState(
+    initialData?.description || ""
+  );
+  const [yieldText, setYieldText] = useState(initialData?.yield_text || "");
+
   const [ingredients, setIngredients] = useState<DraftIngredient[]>(
     initialData?.ingredients?.length
       ? initialData.ingredients.map((i) => ({
-          ingredient_id: i.ingredient_id,
-          quantity: i.quantity.toString(),
-          unit: i.unit,
+          name: i.name || "",
+          quantity: String(i.quantity),
+          unit: i.unit || "g",
         }))
-      : []
+      : [{ name: "", quantity: "", unit: "g" }]
   );
+
+  const [steps, setSteps] = useState<DraftStep[]>(
+    initialData?.steps?.length
+      ? initialData.steps.map((s) => ({
+          instruction: s.instruction,
+          image_url: s.image_url || null,
+        }))
+      : [{ instruction: "", image_url: null }]
+  );
+
+  const [ovenTempC, setOvenTempC] = useState(
+    initialData?.oven_temp_c != null ? String(initialData.oven_temp_c) : ""
+  );
+  const [bakingDurationMin, setBakingDurationMin] = useState(
+    initialData?.baking_duration_min != null
+      ? String(initialData.baking_duration_min)
+      : ""
+  );
+  const [ovenMode, setOvenMode] = useState(initialData?.oven_mode || "");
+  const [notes, setNotes] = useState(initialData?.notes || "");
 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const isEditing = !!initialData;
+  const totalEstimatedCost = useMemo(() => {
+    let sum = 0;
+    let hasAny = false;
+    for (const ing of ingredients) {
+      const est = estimateIngredientCost(
+        ing.name,
+        ing.quantity,
+        ing.unit,
+        pantryPriceMap
+      );
+      if (est.cost != null) {
+        sum += est.cost;
+        hasAny = true;
+      }
+    }
+    return hasAny ? Math.round(sum * 100) / 100 : null;
+  }, [ingredients, pantryPriceMap]);
 
-  function updateIngredient(index: number, patch: Partial<DraftIngredient>) {
-    setIngredients((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  async function handleMainImageChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 960, 0.82);
+      setImageUrl(dataUrl);
+    } catch (err: any) {
+      setError(err?.message || "Could not process image.");
+    }
   }
 
-  function handleIngredientSelect(index: number, ingredientId: string) {
-    const pantryItem = pantryItems.find((p) => p.id === ingredientId);
-    if (pantryItem) {
-      updateIngredient(index, { ingredient_id: ingredientId, unit: pantryItem.unit });
-    } else {
-      updateIngredient(index, { ingredient_id: ingredientId });
+  async function handleStepImageChange(
+    index: number,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 720, 0.8);
+      setSteps((prev) =>
+        prev.map((s, i) => (i === index ? { ...s, image_url: dataUrl } : s))
+      );
+    } catch (err: any) {
+      setError(err?.message || "Could not process step image.");
     }
   }
 
   function addIngredientRow() {
-    setIngredients([...ingredients, { ingredient_id: "", quantity: "", unit: "g" }]);
+    setIngredients((prev) => [...prev, { name: "", quantity: "", unit: "g" }]);
+  }
+
+  function updateIngredientRow(index: number, patch: Partial<DraftIngredient>) {
+    setIngredients((prev) =>
+      prev.map((row, i) => (i === index ? { ...row, ...patch } : row))
+    );
+  }
+
+  function removeIngredientRow(index: number) {
+    setIngredients((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function addStepRow() {
+    setSteps((prev) => [...prev, { instruction: "", image_url: null }]);
+  }
+
+  function updateStepRow(index: number, patch: Partial<DraftStep>) {
+    setSteps((prev) =>
+      prev.map((row, i) => (i === index ? { ...row, ...patch } : row))
+    );
+  }
+
+  function removeStepRow(index: number) {
+    setSteps((prev) => prev.filter((_, i) => i !== index));
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
 
-    // Validation
-    if (!name.trim()) return setError("Recipe name cannot be empty.");
-    if (ingredients.length === 0) return setError("Please add at least one ingredient.");
-    
-    // Check for duplicates
-    const ids = ingredients.map(i => i.ingredient_id);
-    const uniqueIds = new Set(ids);
-    if (ids.length !== uniqueIds.size) {
-      return setError("A recipe cannot contain the same ingredient multiple times.");
+    if (!name.trim()) {
+      setError("Recipe Name is required.");
+      return;
+    }
+    if (!category.trim()) {
+      setError("Recipe Category is required.");
+      return;
+    }
+    if (ingredients.length === 0) {
+      setError("Please add at least one ingredient.");
+      return;
     }
 
-    for (const ing of ingredients) {
-      if (!ing.ingredient_id) return setError("Please select an ingredient for all rows.");
-      if (Number(ing.quantity) <= 0) return setError("Quantity must be greater than 0.");
+    for (let idx = 0; idx < ingredients.length; idx++) {
+      const ing = ingredients[idx];
+      if (!ing.name.trim()) {
+        setError(`Ingredient #${idx + 1} name cannot be empty.`);
+        return;
+      }
+      const qty = Number(ing.quantity);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        setError(`Ingredient "${ing.name.trim()}" needs a quantity greater than 0.`);
+        return;
+      }
+      if (!ing.unit.trim()) {
+        setError(`Ingredient "${ing.name.trim()}" needs a measurement unit.`);
+        return;
+      }
     }
 
-    if (sellingPrice && Number(sellingPrice) < 0) {
-      return setError("Selling price cannot be negative.");
+    if (ovenTempC.trim() && (Number(ovenTempC) < 0 || !Number.isFinite(Number(ovenTempC)))) {
+      setError("Oven temperature must be a valid non-negative number.");
+      return;
     }
+    if (
+      bakingDurationMin.trim() &&
+      (Number(bakingDurationMin) < 0 || !Number.isFinite(Number(bakingDurationMin)))
+    ) {
+      setError("Baking duration must be a valid non-negative number.");
+      return;
+    }
+
+    const cleanedSteps = steps
+      .map((s) => ({
+        instruction: s.instruction.trim(),
+        image_url: s.image_url,
+      }))
+      .filter((s) => s.instruction.length > 0)
+      .map((s, idx) => ({
+        step_number: idx + 1,
+        instruction: s.instruction,
+        image_url: s.image_url,
+      }));
+
+    const payload: RecipePayload = {
+      name: name.trim(),
+      category: category.trim(),
+      image_url: imageUrl,
+      description: description.trim() || null,
+      yield_text: yieldText.trim() || null,
+      oven_temp_c: ovenTempC.trim() ? Math.round(Number(ovenTempC)) : null,
+      baking_duration_min: bakingDurationMin.trim()
+        ? Math.round(Number(bakingDurationMin))
+        : null,
+      oven_mode: ovenMode.trim() || null,
+      selling_price: initialData?.selling_price ?? null,
+      notes: notes.trim() || null,
+      ingredients: ingredients.map((ing) => ({
+        name: ing.name.trim(),
+        quantity: Number(ing.quantity),
+        unit: ing.unit.trim(),
+      })),
+      steps: cleanedSteps,
+    };
 
     setBusy(true);
     try {
-      const payload = {
-        name: name.trim(),
-        category,
-        description: description.trim() || null,
-        selling_price: sellingPrice ? Number(sellingPrice) : null,
-        notes: notes.trim() || null,
-        ingredients: ingredients.map((item) => ({
-          ingredient_id: item.ingredient_id,
-          quantity: Number(item.quantity),
-          unit: item.unit,
-        })),
-      };
-
-      if (isEditing) {
+      if (isEditing && initialData) {
         await updateRecipe(initialData.id, payload);
       } else {
         await addRecipe(payload);
       }
       onSuccess();
     } catch (err: any) {
-      setError(err.message || "Could not save recipe.");
+      setError(err?.message || "Could not save recipe.");
     } finally {
       setBusy(false);
     }
   }
 
-  // Filter available ingredients for dropdown (exclude already selected ones, except for the current row)
-  const getAvailablePantryItems = (currentRowIndex: number) => {
-    const selectedIds = new Set(ingredients.map((ing, i) => i !== currentRowIndex ? ing.ingredient_id : null));
-    return pantryItems.filter(p => !selectedIds.has(p.id));
-  };
-
   return (
-    <div className="mx-auto max-w-4xl animate-in fade-in slide-in-from-bottom-4 duration-300">
-      <div className="mb-6 flex items-center justify-between">
+    <div className="mx-auto max-w-4xl space-y-6">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-lav-900">
-            {isEditing ? "Edit Recipe" : "Create New Recipe"}
+          <button
+            type="button"
+            onClick={onClose}
+            className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-lav-600 hover:text-lav-800"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to My Recipes
+          </button>
+          <h2
+            className="text-2xl font-bold text-lav-900"
+            style={{ fontFamily: "var(--serif)" }}
+          >
+            {isEditing ? "Edit Recipe" : "Add New Recipe"}
           </h2>
-          <p className="mt-1 text-sm text-lav-700">
-            {isEditing ? "Update your recipe details." : "Add a new recipe to your collection."}
-          </p>
         </div>
         <button
+          type="button"
           onClick={onClose}
-          className="rounded-full bg-lav-50 px-4 py-2 text-sm font-semibold text-lav-700 hover:bg-lav-100"
+          className="rounded-full border border-lav-200 bg-white px-4 py-2 text-sm font-semibold text-lav-700 hover:bg-lav-50"
         >
           Cancel
         </button>
       </div>
 
       {error && (
-        <div className="mb-6 rounded-xl bg-red-50 p-4 text-sm font-medium text-red-600 flex items-center gap-2">
-          <AlertCircle className="h-4 w-4" />
+        <div className="flex items-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+          <AlertCircle className="h-4 w-4 shrink-0" />
           {error}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-8">
-        {/* Basic Info Card */}
-        <div className="rounded-3xl border border-lav-200 bg-white p-6 shadow-sm sm:p-8">
-          <h3 className="mb-6 text-lg font-bold text-lav-900 border-b border-lav-100 pb-3">Basic Information</h3>
-          
-          <div className="grid gap-6 sm:grid-cols-2">
-            <label className="text-sm font-medium text-lav-900">
-              Recipe Name <span className="text-red-500">*</span>
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {/* 1. Basic Information */}
+        <section className="rounded-3xl border border-lav-200 bg-white p-6 shadow-sm">
+          <h3 className="mb-4 text-base font-bold text-lav-900">
+            Basic Information
+          </h3>
+
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-lav-700">
+                Recipe Name *
+              </label>
               <input
-                required
+                type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Chocolate Cake"
-                className="mt-1.5 w-full rounded-xl border border-lav-200 bg-lav-50/50 px-4 py-2.5 outline-none transition-colors focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
+                placeholder="e.g., Classic Belgian Chocolate Truffle Cake"
+                className="w-full rounded-xl border border-lav-200 bg-lav-50/30 px-3.5 py-2.5 text-sm text-lav-900 outline-none focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
+                required
               />
-            </label>
+            </div>
 
-            <label className="text-sm font-medium text-lav-900">
-              Category <span className="text-red-500">*</span>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-lav-700">
+                Recipe Category *
+              </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-lav-200 bg-lav-50/50 px-4 py-2.5 outline-none transition-colors focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20 appearance-none"
+                className="w-full rounded-xl border border-lav-200 bg-lav-50/30 px-3.5 py-2.5 text-sm text-lav-900 outline-none focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
               >
-                {CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>{cat}</option>
+                {RECIPE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
                 ))}
               </select>
-            </label>
+            </div>
 
-            <label className="text-sm font-medium text-lav-900 sm:col-span-2">
-              Description <span className="text-lav-400 font-normal">(Optional)</span>
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="A short description of this recipe..."
-                rows={2}
-                className="mt-1.5 w-full resize-none rounded-xl border border-lav-200 bg-lav-50/50 px-4 py-2.5 outline-none transition-colors focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
-              />
-            </label>
-
-            <label className="text-sm font-medium text-lav-900">
-              Selling Price (₹) <span className="text-lav-400 font-normal">(Optional)</span>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={sellingPrice}
-                onChange={(e) => setSellingPrice(e.target.value)}
-                placeholder="0.00"
-                className="mt-1.5 w-full rounded-xl border border-lav-200 bg-lav-50/50 px-4 py-2.5 outline-none transition-colors focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
-              />
-            </label>
-
-            <label className="text-sm font-medium text-lav-900">
-              Notes <span className="text-lav-400 font-normal">(Optional)</span>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-lav-700">
+                Recipe Yield
+              </label>
               <input
                 type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Any special instructions..."
-                className="mt-1.5 w-full rounded-xl border border-lav-200 bg-lav-50/50 px-4 py-2.5 outline-none transition-colors focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
+                value={yieldText}
+                onChange={(e) => setYieldText(e.target.value)}
+                placeholder="e.g., 1 kg cake, 12 cupcakes, 500g brownies"
+                className="w-full rounded-xl border border-lav-200 bg-lav-50/30 px-3.5 py-2.5 text-sm text-lav-900 outline-none focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
               />
-            </label>
-          </div>
-        </div>
+            </div>
 
-        {/* Ingredients Card */}
-        <div className="rounded-3xl border border-lav-200 bg-white p-6 shadow-sm sm:p-8">
-          <div className="mb-6 flex items-center justify-between border-b border-lav-100 pb-3">
             <div>
-              <h3 className="text-lg font-bold text-lav-900">Ingredients</h3>
-              <p className="text-sm text-lav-500 mt-1">Select items from your pantry to build this recipe.</p>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-lav-700">
+                Recipe Image Upload
+              </label>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-lav-300 bg-lav-50/50 px-4 py-2.5 text-xs font-semibold text-lav-700 transition-colors hover:bg-lav-100">
+                  <ImagePlus className="h-4 w-4" />
+                  {imageUrl ? "Change Image" : "Upload Image"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleMainImageChange}
+                    className="hidden"
+                  />
+                </label>
+                {imageUrl && (
+                  <div className="relative h-12 w-16 overflow-hidden rounded-xl border border-lav-200">
+                    <img
+                      src={imageUrl}
+                      alt="Recipe preview"
+                      className="h-full w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setImageUrl(null)}
+                      className="absolute right-0.5 top-0.5 rounded-full bg-white/90 p-0.5 text-lav-800 shadow hover:bg-white"
+                      title="Remove image"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-lav-700">
+                Short Description
+              </label>
+              <textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Brief note about texture, flavour profile, or occasion..."
+                className="w-full rounded-xl border border-lav-200 bg-lav-50/30 px-3.5 py-2.5 text-sm text-lav-900 outline-none focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Ingredients Section (Manual Entry) */}
+        <section className="rounded-3xl border border-lav-200 bg-white p-6 shadow-sm">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-lav-900">Ingredients *</h3>
+              <p className="text-xs text-lav-600">
+                Type any ingredient name manually. Matching Pantry items automatically show estimated cost.
+              </p>
             </div>
             <button
               type="button"
               onClick={addIngredientRow}
-              className="inline-flex items-center gap-1.5 rounded-full bg-lav-100 px-3 py-1.5 text-sm font-semibold text-lav-700 transition-colors hover:bg-lav-200"
+              className="inline-flex items-center gap-1.5 rounded-full bg-lav-100 px-4 py-2 text-xs font-semibold text-lav-800 transition-colors hover:bg-lav-200"
             >
-              <Plus className="h-4 w-4" />
-              Add
+              <Plus className="h-3.5 w-3.5" />
+              Add Ingredient
             </button>
           </div>
 
-          <div className="space-y-3">
-            {ingredients.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-lav-300 bg-lav-50 p-8 text-center">
-                <p className="text-sm text-lav-600 mb-3">No ingredients added yet.</p>
-                <button
-                  type="button"
-                  onClick={addIngredientRow}
-                  className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-lav-700 shadow-sm ring-1 ring-lav-200 hover:bg-lav-50"
-                >
-                  Add First Ingredient
-                </button>
-              </div>
-            ) : (
-              ingredients.map((item, index) => (
-                <div key={index} className="flex flex-col sm:flex-row gap-3 items-start sm:items-center rounded-xl bg-lav-50/50 p-3 ring-1 ring-lav-200/50 transition-colors focus-within:ring-lav-300 hover:bg-lav-50">
-                  <div className="w-full sm:flex-1">
-                    <input
-                      required
-                      type="text"
-                      list="cake-ingredient-suggestions"
-                      placeholder="Type or select ingredient (e.g. All-Purpose Flour)..."
-                      value={
-                        pantryItems.find((p) => p.id === item.ingredient_id)?.name ??
-                        item.ingredient_id
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const match = pantryItems.find(
-                          (p) => p.name.toLowerCase() === val.trim().toLowerCase()
-                        );
-                        handleIngredientSelect(index, match ? match.id : val);
-                      }}
-                      className="w-full rounded-lg border-none bg-white px-3 py-2 text-sm shadow-sm outline-none ring-1 ring-lav-200 focus:ring-2 focus:ring-lav-400"
-                    />
-                    <datalist id="cake-ingredient-suggestions">
-                      {getAvailablePantryItems(index).map((pantryItem) => (
-                        <option key={pantryItem.id} value={pantryItem.name}>
-                          {pantryItem.current_stock} {pantryItem.unit} in stock
-                        </option>
-                      ))}
-                      {[
-                        "All-Purpose Flour",
-                        "Caster Sugar",
-                        "Unsalted Butter",
-                        "Eggs",
-                        "Baking Powder",
-                        "Baking Soda",
-                        "Vanilla Extract",
-                        "Cocoa Powder",
-                        "Heavy Cream",
-                        "Milk",
-                        "Dark Chocolate",
-                        "Cream Cheese",
-                        "Powdered Sugar",
-                        "Cornstarch",
-                        "Salt",
-                      ]
-                        .filter(
-                          (name) =>
-                            !pantryItems.some(
-                              (p) => p.name.toLowerCase() === name.toLowerCase()
-                            )
-                        )
-                        .map((name) => (
-                          <option key={name} value={name} />
-                        ))}
-                    </datalist>
-                  </div>
-                  <div className="flex w-full sm:w-auto gap-2">
-                    <input
-                      required
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      placeholder="Qty"
-                      value={item.quantity}
-                      onChange={(e) => updateIngredient(index, { quantity: e.target.value })}
-                      className="w-24 rounded-lg border-none bg-white px-3 py-2 text-sm shadow-sm outline-none ring-1 ring-lav-200 focus:ring-2 focus:ring-lav-400"
-                    />
-                    <select
-                      value={item.unit}
-                      onChange={(e) => updateIngredient(index, { unit: e.target.value })}
-                      className="w-24 rounded-lg border-none bg-white px-3 py-2 text-sm shadow-sm outline-none ring-1 ring-lav-200 focus:ring-2 focus:ring-lav-400 appearance-none"
-                    >
-                      {UNITS.map((u) => (
-                        <option key={u} value={u}>{u}</option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => setIngredients((current) => current.filter((_, i) => i !== index))}
-                      className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-lg bg-white text-red-500 shadow-sm ring-1 ring-lav-200 transition-colors hover:bg-red-50 hover:text-red-700"
-                      title="Remove Ingredient"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
+          <div className="overflow-x-auto rounded-2xl border border-lav-100">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-lav-100 bg-lav-50/70 text-xs font-semibold uppercase tracking-wide text-lav-700">
+                <tr>
+                  <th className="px-4 py-3">Ingredient Name</th>
+                  <th className="w-32 px-4 py-3">Quantity</th>
+                  <th className="w-36 px-4 py-3">Unit</th>
+                  <th className="w-24 px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-lav-100">
+                {ingredients.map((row, idx) => {
+                  const est = estimateIngredientCost(
+                    row.name,
+                    row.quantity,
+                    row.unit,
+                    pantryPriceMap
+                  );
+                  return (
+                    <tr key={idx} className="bg-white">
+                      <td className="px-4 py-3 align-top">
+                        <input
+                          type="text"
+                          value={row.name}
+                          onChange={(e) =>
+                            updateIngredientRow(idx, { name: e.target.value })
+                          }
+                          placeholder="e.g., Maida, Sugar, Butter"
+                          className="w-full rounded-lg border border-lav-200 bg-lav-50/20 px-3 py-2 text-sm text-lav-900 outline-none focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
+                          required
+                        />
+                        {est.matched && (
+                          <div className="mt-1 flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                            <Sparkles className="h-3 w-3" />
+                            <span>
+                              Pantry match
+                              {est.cost != null ? ` · Est. ${rupees(est.cost)}` : ""}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 align-top">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={row.quantity}
+                          onChange={(e) =>
+                            updateIngredientRow(idx, { quantity: e.target.value })
+                          }
+                          placeholder="500"
+                          className="w-full rounded-lg border border-lav-200 bg-lav-50/20 px-3 py-2 text-sm text-lav-900 outline-none focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
+                          required
+                        />
+                      </td>
+                      <td className="px-4 py-3 align-top">
+                        <select
+                          value={row.unit}
+                          onChange={(e) =>
+                            updateIngredientRow(idx, { unit: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-lav-200 bg-lav-50/20 px-3 py-2 text-sm text-lav-900 outline-none focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
+                        >
+                          {MEASUREMENT_UNITS.map((u) => (
+                            <option key={u} value={u}>
+                              {u}
+                            </option>
+                          ))}
+                          {!MEASUREMENT_UNITS.includes(row.unit) && row.unit && (
+                            <option value={row.unit}>{row.unit}</option>
+                          )}
+                        </select>
+                      </td>
+                      <td className="px-4 py-3 text-right align-top">
+                        <button
+                          type="button"
+                          onClick={() => removeIngredientRow(idx)}
+                          disabled={ingredients.length === 1}
+                          className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-red-500 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                          title="Delete ingredient"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        </div>
 
-        <div className="flex justify-end gap-4 pt-4 border-t border-lav-200">
+          {totalEstimatedCost != null && (
+            <div className="mt-3 flex items-center justify-end gap-2 text-xs font-semibold text-emerald-700">
+              <Sparkles className="h-3.5 w-3.5" />
+              Estimated cost (matched Pantry items): {rupees(totalEstimatedCost)}
+            </div>
+          )}
+        </section>
+
+        {/* 3. Preparation Instructions */}
+        <section className="rounded-3xl border border-lav-200 bg-white p-6 shadow-sm">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-lav-900">
+                Preparation Instructions
+              </h3>
+              <p className="text-xs text-lav-600">
+                Add step-by-step instructions and optional reference photos.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={addStepRow}
+              className="inline-flex items-center gap-1.5 rounded-full bg-lav-100 px-4 py-2 text-xs font-semibold text-lav-800 transition-colors hover:bg-lav-200"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Step
+            </button>
+          </div>
+
+          <div className="space-y-4">
+            {steps.map((step, idx) => (
+              <div
+                key={idx}
+                className="rounded-2xl border border-lav-100 bg-lav-50/30 p-4"
+              >
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="inline-flex items-center rounded-full bg-lav-100 px-3 py-1 text-xs font-bold text-lav-800">
+                    Step {idx + 1}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeStepRow(idx)}
+                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-red-500 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Step
+                  </button>
+                </div>
+
+                <textarea
+                  rows={2}
+                  value={step.instruction}
+                  onChange={(e) =>
+                    updateStepRow(idx, { instruction: e.target.value })
+                  }
+                  placeholder={`Describe step ${idx + 1} (e.g., Sift maida and cocoa powder together)...`}
+                  className="w-full rounded-xl border border-lav-200 bg-white px-3.5 py-2.5 text-sm text-lav-900 outline-none focus:border-lav-400 focus:ring-2 focus:ring-lav-400/20"
+                />
+
+                <div className="mt-2.5 flex items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-lav-200 bg-white px-3 py-1.5 text-xs font-semibold text-lav-700 hover:bg-lav-50">
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    {step.image_url ? "Change Step Photo" : "Optional Step Photo"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleStepImageChange(idx, e)}
+                      className="hidden"
+                    />
+                  </label>
+                  {step.image_url && (
+                    <div className="relative h-11 w-14 overflow-hidden rounded-lg border border-lav-200">
+                      <img
+                        src={step.image_url}
+                        alt={`Step ${idx + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => updateStepRow(idx, { image_url: null })}
+                        className="absolute right-0.5 top-0.5 rounded-full bg-white/90 p-0.5 text-lav-800 shadow"
+                        title="Remove step image"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 4. Baking Details */}
+        <section className="rounded-3xl border border-lav-200 bg-white p-6 shadow-sm">
+          <h3 className="mb-4 text-base font-bold text-lav-900">
+            Baking Details
+          </h3>
+
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-lav-700">
+                Oven Temperature (°C)
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={ovenTempC}
+                onChange={(e) => setOvenTempC(e.target.value)}
+                placeholder="e.g., 180"
+                className="w-full rounded-xl border border-lav-200 bg-lav-50/30 px-3.5 py-2.5 text-sm text-lav-900 outline-none focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-lav-700">
+                Baking Duration (min)
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={bakingDurationMin}
+                onChange={(e) => setBakingDurationMin(e.target.value)}
+                placeholder="e.g., 35"
+                className="w-full rounded-xl border border-lav-200 bg-lav-50/30 px-3.5 py-2.5 text-sm text-lav-900 outline-none focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-lav-700">
+                Oven Mode
+              </label>
+              <select
+                value={ovenMode}
+                onChange={(e) => setOvenMode(e.target.value)}
+                className="w-full rounded-xl border border-lav-200 bg-lav-50/30 px-3.5 py-2.5 text-sm text-lav-900 outline-none focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
+              >
+                <option value="">Select mode (optional)</option>
+                {OVEN_MODES.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-lav-700">
+                Additional Notes
+              </label>
+              <textarea
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Resting time, pan size, frosting tips, storage instructions..."
+                className="w-full rounded-xl border border-lav-200 bg-lav-50/30 px-3.5 py-2.5 text-sm text-lav-900 outline-none focus:border-lav-400 focus:bg-white focus:ring-2 focus:ring-lav-400/20"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Submit */}
+        <div className="flex items-center justify-end gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full bg-white px-8 py-3 font-semibold text-lav-700 ring-1 ring-lav-200 hover:bg-lav-50 transition-colors shadow-sm"
+            className="rounded-full border border-lav-200 bg-white px-6 py-2.5 text-sm font-semibold text-lav-700 hover:bg-lav-50"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={busy}
-            className="rounded-full bg-lav-600 px-8 py-3 font-semibold text-white hover:bg-lav-700 transition-all shadow-sm hover:shadow-md disabled:opacity-70 flex items-center gap-2"
+            className="rounded-full bg-lav-600 px-7 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-lav-700 disabled:opacity-60"
           >
-            {busy ? (
-              <>
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"></div>
-                Saving...
-              </>
-            ) : (
-              "Save Recipe"
-            )}
+            {busy ? "Saving…" : isEditing ? "Save Changes" : "Save Recipe"}
           </button>
         </div>
       </form>
@@ -632,7 +1219,7 @@ function RecipeForm({
 }
 
 // -----------------------------------------------------------------------------
-// RECIPE VIEW COMPONENT
+// RECIPE DETAILS PAGE
 // -----------------------------------------------------------------------------
 
 function RecipeView({
@@ -647,25 +1234,31 @@ function RecipeView({
   onDelete: () => void;
 }) {
   return (
-    <div className="mx-auto max-w-4xl animate-in fade-in slide-in-from-bottom-4 duration-300">
-      <div className="mb-6 flex items-center justify-between">
+    <div className="mx-auto max-w-4xl space-y-6">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <button
+          type="button"
           onClick={onClose}
-          className="rounded-full bg-lav-50 px-4 py-2 text-sm font-semibold text-lav-700 hover:bg-lav-100 flex items-center gap-2"
+          className="inline-flex items-center gap-1.5 rounded-full border border-lav-200 bg-white px-4 py-2 text-sm font-semibold text-lav-700 hover:bg-lav-50"
         >
-          ← Back to List
+          <ArrowLeft className="h-4 w-4" />
+          Back to My Recipes
         </button>
-        <div className="flex gap-2">
+
+        <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={onEdit}
-            className="rounded-full bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100 flex items-center gap-2"
+            className="inline-flex items-center gap-1.5 rounded-full bg-lav-100 px-4 py-2 text-sm font-semibold text-lav-800 hover:bg-lav-200"
           >
             <Edit2 className="h-4 w-4" />
             Edit
           </button>
           <button
+            type="button"
             onClick={onDelete}
-            className="rounded-full bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-100 flex items-center gap-2"
+            className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-100"
           >
             <Trash2 className="h-4 w-4" />
             Delete
@@ -673,105 +1266,181 @@ function RecipeView({
         </div>
       </div>
 
+      {/* Hero Card */}
       <div className="overflow-hidden rounded-3xl border border-lav-200 bg-white shadow-sm">
-        {/* Header Section */}
-        <div className="bg-lav-50/50 p-8 border-b border-lav-100">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <h2 className="text-3xl font-bold text-lav-900">{recipe.name}</h2>
-                <span className="rounded-full bg-lav-200/50 px-3 py-1 text-sm font-semibold text-lav-800">
-                  {recipe.category}
-                </span>
-              </div>
-              {recipe.description && (
-                <p className="text-lav-700 mt-2 max-w-2xl text-lg">{recipe.description}</p>
-              )}
-            </div>
-            {recipe.selling_price != null && (
-              <div className="bg-white rounded-2xl p-4 shadow-sm ring-1 ring-lav-200 shrink-0 text-center min-w-[140px]">
-                <p className="text-xs font-bold text-lav-500 uppercase tracking-wider mb-1">Selling Price</p>
-                <p className="text-2xl font-black text-green-600">{rupees(recipe.selling_price)}</p>
-              </div>
-            )}
+        {recipe.image_url ? (
+          <div className="aspect-[21/9] w-full overflow-hidden bg-lav-50">
+            <img
+              src={recipe.image_url}
+              alt={recipe.name}
+              className="h-full w-full object-cover"
+            />
           </div>
-        </div>
+        ) : (
+          <div className="flex h-44 w-full items-center justify-center bg-gradient-to-br from-lav-50 to-lav-100 text-lav-400">
+            <ChefHat className="h-14 w-14 stroke-[1.4]" />
+          </div>
+        )}
 
-        {/* Content Section */}
-        <div className="p-8 grid gap-10 md:grid-cols-3">
-          
-          <div className="md:col-span-2 space-y-6">
-            <div>
-              <h3 className="text-xl font-bold text-lav-900 mb-4 flex items-center gap-2">
-                <Package className="h-5 w-5 text-lav-500" />
-                Ingredients
-              </h3>
-              {recipe.ingredients.length === 0 ? (
-                <p className="text-lav-500 italic">No ingredients specified.</p>
-              ) : (
-                <div className="rounded-2xl border border-lav-200 overflow-hidden bg-white">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-lav-50/80 border-b border-lav-100">
-                      <tr>
-                        <th className="px-5 py-3 font-semibold text-lav-900">Ingredient Name</th>
-                        <th className="px-5 py-3 font-semibold text-lav-900 text-right">Quantity</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-lav-100">
-                      {recipe.ingredients.map((ing) => (
-                        <tr key={ing.id || ing.ingredient_id} className="hover:bg-lav-50/50 transition-colors">
-                          <td className="px-5 py-3 font-medium text-lav-900">{ing.name}</td>
-                          <td className="px-5 py-3 text-right">
-                            <span className="inline-block bg-lav-100 text-lav-800 px-2 py-1 rounded-md font-semibold text-xs">
-                              {ing.quantity} {ing.unit}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+        <div className="p-6 sm:p-8">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="rounded-full bg-lav-100 px-3.5 py-1 text-xs font-semibold text-lav-800">
+              {recipe.category}
+            </span>
+            <span className="text-xs text-lav-500">
+              Last updated {formatDate(recipe.updated_at || recipe.created_at)}
+            </span>
           </div>
 
-          <div className="space-y-6">
-            {recipe.notes && (
-              <div className="bg-yellow-50 rounded-2xl p-5 border border-yellow-100">
-                <h4 className="font-bold text-yellow-800 mb-2 text-sm uppercase tracking-wider">Notes</h4>
-                <p className="text-yellow-900/80 text-sm leading-relaxed whitespace-pre-wrap">{recipe.notes}</p>
+          <h2
+            className="mt-3 text-3xl font-bold text-lav-900"
+            style={{ fontFamily: "var(--serif)" }}
+          >
+            {recipe.name}
+          </h2>
+
+          {recipe.description && (
+            <p className="mt-2 text-base text-lav-700">{recipe.description}</p>
+          )}
+
+          {/* Quick Specs Strip */}
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-2xl border border-lav-100 bg-lav-50/50 p-3.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-lav-600">
+                <Scale className="h-3.5 w-3.5" />
+                Yield
               </div>
-            )}
-            
-            <div className="bg-lav-50/50 rounded-2xl p-5 border border-lav-100">
-              <h4 className="font-bold text-lav-800 mb-2 text-sm uppercase tracking-wider">Details</h4>
-              <dl className="space-y-3 text-sm">
-                <div className="flex justify-between">
-                  <dt className="text-lav-500">Created At</dt>
-                  <dd className="font-medium text-lav-900">
-                    {new Date(recipe.created_at).toLocaleDateString()}
-                  </dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-lav-500">Total Items</dt>
-                  <dd className="font-medium text-lav-900">
-                    {recipe.ingredients.length} ingredients
-                  </dd>
-                </div>
-                {recipe.estimated_cost != null && (
-                  <div className="flex justify-between border-t border-lav-200 pt-3 mt-3">
-                    <dt className="font-semibold text-lav-700">Est. Cost</dt>
-                    <dd className="font-bold text-red-600">
-                      {rupees(recipe.estimated_cost)}
-                    </dd>
-                  </div>
-                )}
-              </dl>
+              <p className="mt-1 text-sm font-bold text-lav-900">
+                {recipe.yield_text || "—"}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-lav-100 bg-lav-50/50 p-3.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-lav-600">
+                <Thermometer className="h-3.5 w-3.5" />
+                Temperature
+              </div>
+              <p className="mt-1 text-sm font-bold text-lav-900">
+                {recipe.oven_temp_c != null ? `${recipe.oven_temp_c}°C` : "—"}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-lav-100 bg-lav-50/50 p-3.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-lav-600">
+                <Clock className="h-3.5 w-3.5" />
+                Duration
+              </div>
+              <p className="mt-1 text-sm font-bold text-lav-900">
+                {recipe.baking_duration_min != null
+                  ? `${recipe.baking_duration_min} min`
+                  : "—"}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-lav-100 bg-lav-50/50 p-3.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-lav-600">
+                <Flame className="h-3.5 w-3.5" />
+                Oven Mode
+              </div>
+              <p className="mt-1 text-sm font-bold text-lav-900">
+                {recipe.oven_mode || "—"}
+              </p>
             </div>
           </div>
-
         </div>
       </div>
+
+      {/* Ingredients Card */}
+      <section className="rounded-3xl border border-lav-200 bg-white p-6 shadow-sm sm:p-8">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-lg font-bold text-lav-900">
+            <UtensilsCrossed className="h-5 w-5 text-lav-600" />
+            Ingredients ({recipe.ingredients.length})
+          </h3>
+          {recipe.estimated_cost != null && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-1 text-xs font-semibold text-emerald-700">
+              <Sparkles className="h-3.5 w-3.5" />
+              Est. Pantry Cost: {rupees(recipe.estimated_cost)}
+            </span>
+          )}
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-lav-100">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-lav-100 bg-lav-50/70 text-xs font-semibold uppercase tracking-wide text-lav-700">
+              <tr>
+                <th className="px-4 py-3">Ingredient</th>
+                <th className="px-4 py-3">Quantity</th>
+                <th className="px-4 py-3 text-right">Est. Cost (Pantry)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-lav-100">
+              {recipe.ingredients.map((ing, idx) => (
+                <tr key={ing.id || idx}>
+                  <td className="px-4 py-3 font-medium text-lav-900">
+                    {ing.name}
+                  </td>
+                  <td className="px-4 py-3 text-lav-700">
+                    {ing.quantity} {ing.unit}
+                  </td>
+                  <td className="px-4 py-3 text-right text-lav-600">
+                    {ing.estimated_cost != null ? rupees(ing.estimated_cost) : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Preparation Steps */}
+      <section className="rounded-3xl border border-lav-200 bg-white p-6 shadow-sm sm:p-8">
+        <h3 className="mb-4 text-lg font-bold text-lav-900">
+          Preparation Steps
+        </h3>
+        {!recipe.steps || recipe.steps.length === 0 ? (
+          <p className="text-sm italic text-lav-500">
+            No preparation steps added yet.
+          </p>
+        ) : (
+          <ol className="space-y-4">
+            {recipe.steps.map((step, idx) => (
+              <li
+                key={idx}
+                className="flex flex-col gap-3 rounded-2xl border border-lav-100 bg-lav-50/30 p-4 sm:flex-row sm:items-start"
+              >
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-lav-600 text-xs font-bold text-white">
+                  {step.step_number || idx + 1}
+                </span>
+                <div className="flex-1 space-y-2.5">
+                  <p className="text-sm leading-relaxed text-lav-900">
+                    {step.instruction}
+                  </p>
+                  {step.image_url && (
+                    <img
+                      src={step.image_url}
+                      alt={`Step ${step.step_number || idx + 1}`}
+                      className="max-h-52 rounded-xl border border-lav-200 object-cover"
+                    />
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+
+      {/* Additional Notes */}
+      {recipe.notes && (
+        <section className="rounded-3xl border border-lav-200 bg-white p-6 shadow-sm sm:p-8">
+          <h3 className="mb-2 text-lg font-bold text-lav-900">
+            Additional Notes
+          </h3>
+          <p className="whitespace-pre-line text-sm leading-relaxed text-lav-700">
+            {recipe.notes}
+          </p>
+        </section>
+      )}
     </div>
   );
 }

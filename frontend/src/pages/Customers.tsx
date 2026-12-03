@@ -92,7 +92,7 @@ export default function Customers() {
     setSaving(true);
     setFormError(null);
     try {
-      if (editing) {
+      if (editing && editing.source !== "order") {
         await updateCustomer(editing.id, form);
       } else {
         await addCustomer(form);
@@ -186,27 +186,47 @@ export default function Customers() {
             <div key={c.id} className="card flex flex-col justify-between gap-3 p-4">
               <div>
                 <div className="flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleSelect(c)}
-                    className="text-left text-base font-bold hover:underline"
-                    style={{ color: "var(--ink)" }}
-                  >
-                    {c.name}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSelect(c)}
+                      className="text-left text-base font-bold hover:underline"
+                      style={{ color: "var(--ink)" }}
+                    >
+                      {c.name}
+                    </button>
+                    {c.source === "order" && (
+                      <span className="rounded-full bg-lav-100 px-2 py-0.5 text-[11px] font-semibold text-lav-700">
+                        From Orders
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center gap-1">
-                    <button type="button" onClick={() => openEdit(c)} aria-label={`Edit ${c.name}`} className="rounded-lg p-1.5 hover:bg-lav-100 dark:hover:bg-lav-900/40">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(c)}
+                      aria-label={c.source === "order" ? `Save ${c.name}` : `Edit ${c.name}`}
+                      title={c.source === "order" ? "Save to directory" : "Edit customer"}
+                      className="rounded-lg p-1.5 hover:bg-lav-100 dark:hover:bg-lav-900/40"
+                    >
                       <Pencil size={15} />
                     </button>
-                    <button type="button" onClick={() => setConfirmDelete(c)} aria-label={`Delete ${c.name}`} className="rounded-lg p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40">
-                      <Trash2 size={15} />
-                    </button>
+                    {c.source !== "order" && (
+                      <button type="button" onClick={() => setConfirmDelete(c)} aria-label={`Delete ${c.name}`} className="rounded-lg p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40">
+                        <Trash2 size={15} />
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="mt-2 space-y-1 text-xs" style={{ color: "var(--muted)" }}>
-                  <div className="flex items-center gap-1.5"><Phone size={13} /> {c.phone}</div>
+                  <div className="flex items-center gap-1.5"><Phone size={13} /> {c.phone || "No phone"}</div>
                   {c.email && <div className="flex items-center gap-1.5"><Mail size={13} /> {c.email}</div>}
                   {c.address && <div className="flex items-center gap-1.5"><MapPin size={13} /> {c.address}</div>}
+                  {(c.order_count ?? 0) > 0 && (
+                    <div className="pt-1 font-semibold" style={{ color: "var(--ink)" }}>
+                      {c.order_count} {c.order_count === 1 ? "order" : "orders"} · ₹{(c.total_spent ?? 0).toLocaleString("en-IN")}
+                    </div>
+                  )}
                 </div>
               </div>
               <button
