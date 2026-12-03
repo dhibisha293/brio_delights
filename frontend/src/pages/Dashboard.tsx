@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Order, listOrders, listPantry, PantryItem } from "../api";
+import { Order, listOrders, listPantry, PantryItem, listExpenses, Expense } from "../api";
 import {
   AwningHero,
   StatsStrip,
@@ -20,6 +20,7 @@ function getLocalDateKey(d: Date): string {
 export default function Dashboard() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [pantryItems, setPantryItems] = useState<PantryItem[]>([]);
+  const [expenseItems, setExpenseItems] = useState<Expense[]>([]);
   const [profitPeriod, setProfitPeriod] = useState<ProfitPeriod>("month");
   useEffect(() => {
     Promise.all([
@@ -31,9 +32,14 @@ export default function Dashboard() {
         console.error("Failed to load pantry", err);
         return [] as PantryItem[];
       }),
-    ]).then(([ordersData, pantryData]) => {
+      listExpenses().catch((err) => {
+        console.error("Failed to load expenses", err);
+        return [] as Expense[];
+      }),
+    ]).then(([ordersData, pantryData, expensesData]) => {
       setOrders(ordersData);
       setPantryItems(pantryData);
+      setExpenseItems(expensesData);
     });
   }, []);
 
@@ -61,9 +67,17 @@ export default function Dashboard() {
   const completedCount = filteredOrders.filter((o) => o.status === "Completed").length;
   const totalOrders = filteredOrders.length;
 
+  const recordedExpenses = expenseItems
+    .filter((item) => matchesPeriod(item.expense_date || item.created_at))
+    .reduce((acc, item) => acc + (item.amount || 0), 0);
+
   const pantryExpenses = pantryItems.reduce((acc, item) => acc + (item.cost || 0), 0);
-  const baseExpenses = pantryExpenses > 0 ? pantryExpenses : 430;
-  const expenses = profitPeriod === "today" ? 0 : baseExpenses;
+  const expenses =
+    recordedExpenses > 0
+      ? recordedExpenses
+      : profitPeriod === "today"
+        ? 0
+        : pantryExpenses;
   const profit = Math.max(0, totalSales - expenses);
 
   return (
