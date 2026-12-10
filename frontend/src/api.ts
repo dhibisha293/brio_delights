@@ -284,6 +284,9 @@ export type Order = {
   status: string;
   payment_status: string;
   advance_amount: number | null;
+  shop_name?: string | null;
+  offer_id?: string | null;
+  offer_name?: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
@@ -457,4 +460,57 @@ export function updateSettings(body: BusinessSettingsIn) {
     method: "PUT",
     body: JSON.stringify(body),
   });
+}
+
+// -----------------------------------------------------------------------------
+// OFFERS MODULE
+// -----------------------------------------------------------------------------
+
+export type Offer = {
+  id: string;
+  name: string;
+  offer_type: "percent" | "flat" | "combo";
+  discount_value: number;
+  combo_price: number;
+  combo_cost: number;
+  applies_to: string;
+  start_date: string | null;
+  end_date: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type OfferIn = {
+  name: string;
+  offer_type: "percent" | "flat" | "combo";
+  discount_value: number;
+  combo_price: number;
+  combo_cost: number;
+  applies_to: string;
+  start_date?: string | null;
+  end_date?: string | null;
+  is_active: boolean;
+};
+
+export function listOffers() {
+  return request<Offer[]>("/offers");
+}
+
+export function addOffer(body: OfferIn) {
+  return request<Offer>("/offers", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateOffer(id: string, body: OfferIn) {
+  return request<Offer>(`/offers/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteOffer(id: string) {
+  return request<{ ok: boolean }>(`/offers/${id}`, { method: "DELETE" });
 }

@@ -12,11 +12,42 @@ import {
   DollarSign,
   Package,
 } from "lucide-react";
-import { Order, listOrders, addOrder, updateOrder, deleteOrder, addExpense } from "../api";
+import { Order, Offer, listOrders, addOrder, updateOrder, deleteOrder, addExpense, listOffers } from "../api";
 import { lookupMenuPrice, lookupMenuCost } from "../menuPrices";
+
+const CAKE_FLAVOURS = [
+  "Vanilla", "Black Forest", "White Forest", "Chocolate", "Red Velvet",
+  "Rose Milk", "Blackcurrant", "Strawberry", "Butterscotch", "Blueberry",
+  "Semi Choco Truffle", "Cookies & Cream", "KitKat", "Vancho",
+  "Honey & Almond", "Nuts", "Oreo", "Spanish Delight",
+  "White Chocolate Truffle", "Pistachio", "Tender Coconut", "Gulab Jamun",
+  "Nutty Bubble", "Choco Truffle", "Rasmalai", "Ferrero Rocher", "Raffaello",
+];
+
+const BENTO_FLAVOURS = [
+  "Vanilla", "Chocolate", "Red Velvet", "Black Forest", "Rose Milk", "Oreo",
+  "Nutty Bubble", "Honey & Almond", "White Forest", "Butterscotch",
+  "Blackcurrant", "Strawberry", "Pistachio", "Badam", "Blueberry",
+  "Tender Coconut", "Choco Truffle", "KitKat", "Gulab Jamun", "Rasmalai",
+  "White Chocolate Truffle",
+];
+
+const BROWNIE_FLAVOURS = [
+  "Classic Brownie", "Triple Chocolate Brownie", "Nuts Brownie", "Blondie",
+  "Blondie with Milk Chocolate", "Pista Brownie", "Rosemilk Brownie",
+  "Assorted Brownie with Triple Chocolate Frosting", "Brookie", "Browndie",
+];
+
+function getFlavoursForType(productType: string): string[] {
+  if (productType === "Cake") return CAKE_FLAVOURS;
+  if (productType === "Bento Cake") return BENTO_FLAVOURS;
+  if (productType === "Brownie") return BROWNIE_FLAVOURS;
+  return Array.from(new Set([...CAKE_FLAVOURS, ...BROWNIE_FLAVOURS]));
+}
 
 export default function Orders() {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [offers, setOffers] = useState<Offer[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -34,16 +65,28 @@ export default function Orders() {
 
   const [designExtra, setDesignExtra] = useState("0");
   const [makingExpense, setMakingExpense] = useState("");
+  const [itemCount, setItemCount] = useState("1");
+  const [queuedItems, setQueuedItems] = useState<
+    Array<{
+      product_type: string;
+      product_name: string;
+      flavour: string;
+      quantity: string;
+      price: string;
+      makingExpense: string;
+    }>
+  >([]);
 
-  const applyMenuPrice = (next: typeof formData, extraStr = designExtra) => {
+  const applyMenuPrice = (next: typeof formData, extraStr = designExtra, countStr = itemCount) => {
     const extra = Math.max(0, parseFloat(extraStr) || 0);
+    const count = Math.max(1, parseInt(countStr, 10) || 1);
     const cost = lookupMenuCost(next.product_type, next.product_name, next.flavour, next.quantity);
     if (cost !== null) {
-      setMakingExpense(String(cost + extra));
+      setMakingExpense(String((cost + extra) * count));
     }
     const base = lookupMenuPrice(next.product_type, next.product_name, next.flavour, next.quantity);
     if (base !== null) {
-      return { ...next, price: String(base + extra) };
+      return { ...next, price: String((base + extra) * count) };
     }
     return next;
   };
@@ -61,6 +104,9 @@ export default function Orders() {
     status: "Completed",
     payment_status: "Paid",
     advance_amount: "",
+    shop_name: "",
+    offer_id: "",
+    offer_name: "",
     notes: "",
   });
 
@@ -78,6 +124,7 @@ export default function Orders() {
 
   useEffect(() => {
     loadOrders();
+    listOffers().then(setOffers).catch(() => {});
   }, []);
 
   const openForm = (order?: Order) => {
@@ -96,6 +143,9 @@ export default function Orders() {
         status: order.status,
         payment_status: order.payment_status,
         advance_amount: order.advance_amount ? order.advance_amount.toString() : "",
+        shop_name: order.shop_name || "",
+        offer_id: order.offer_id || "",
+        offer_name: order.offer_name || "",
         notes: order.notes || "",
       });
     } else {
@@ -113,6 +163,9 @@ export default function Orders() {
         status: "Completed",
         payment_status: "Paid",
         advance_amount: "",
+        shop_name: "",
+        offer_id: "",
+        offer_name: "",
         notes: "",
       });
     }
@@ -122,8 +175,11 @@ export default function Orders() {
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const effectiveCustomerName =
+        formData.customer_name.trim() || formData.shop_name.trim() || "Walk-in Customer";
+
       const payload = {
-        customer_name: formData.customer_name,
+        customer_name: effectiveCustomerName,
         customer_phone: formData.customer_phone || null,
         product_type: formData.product_type,
         product_name: formData.product_name,
@@ -135,23 +191,49 @@ export default function Orders() {
         status: formData.status,
         payment_status: formData.payment_status,
         advance_amount: formData.advance_amount ? parseFloat(formData.advance_amount) : null,
+        shop_name: formData.shop_name.trim() || null,
+        offer_id: formData.offer_id || null,
+        offer_name: formData.offer_name || null,
         notes: formData.notes || null,
       };
 
       if (editingOrder) {
         await updateOrder(editingOrder.id, payload);
       } else {
-        await addOrder(payload);
-        const expAmt = parseFloat(makingExpense);
-        if (!Number.isNaN(expAmt) && expAmt > 0) {
-          const parts = [payload.flavour, payload.quantity].filter(Boolean).join(" · ");
-          await addExpense({
-            title: `Order: ${payload.product_name}${parts ? ` (${parts})` : ""}`,
-            category: "Ingredients",
-            amount: expAmt,
-            expense_date: payload.order_date,
-          }).catch((err) => console.error("Failed to auto-record order expense", err));
+        const itemsToSave = [
+          ...queuedItems,
+          {
+            product_type: formData.product_type,
+            product_name: formData.product_name,
+            flavour: formData.flavour,
+            quantity: formData.quantity,
+            price: formData.price,
+            makingExpense,
+          },
+        ];
+
+        for (const item of itemsToSave) {
+          const itemPayload = {
+            ...payload,
+            product_type: item.product_type,
+            product_name: item.product_name,
+            flavour: item.flavour || null,
+            quantity: item.quantity,
+            price: parseFloat(item.price),
+          };
+          await addOrder(itemPayload);
+          const expAmt = parseFloat(item.makingExpense);
+          if (!Number.isNaN(expAmt) && expAmt > 0) {
+            const parts = [itemPayload.flavour, itemPayload.quantity].filter(Boolean).join(" · ");
+            await addExpense({
+              title: `Order: ${itemPayload.product_name}${parts ? ` (${parts})` : ""}`,
+              category: "Ingredients",
+              amount: expAmt,
+              expense_date: itemPayload.order_date,
+            }).catch((err) => console.error("Failed to auto-record order expense", err));
+          }
         }
+        setQueuedItems([]);
       }
       setIsFormOpen(false);
       loadOrders();
@@ -488,7 +570,13 @@ export default function Orders() {
                       <select
                         required
                         value={formData.product_type}
-                        onChange={(e) => setFormData(applyMenuPrice({ ...formData, product_type: e.target.value }))}
+                        onChange={(e) => {
+                          const nextType = e.target.value;
+                          const allowed = getFlavoursForType(nextType);
+                          const nextFlavour = allowed.includes(formData.flavour) ? formData.flavour : "";
+                          const nextQty = nextType === "Bento Cake" ? "1/4 KG" : formData.quantity;
+                          setFormData(applyMenuPrice({ ...formData, product_type: nextType, flavour: nextFlavour, quantity: nextQty }));
+                        }}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                       >
                         <option value="Cake">Cake</option>
@@ -529,36 +617,9 @@ export default function Orders() {
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
                       >
                         <option value="">Select a flavour...</option>
-                        <option value="Vanilla">Vanilla</option>
-                        <option value="Black Forest">Black Forest</option>
-                        <option value="White Forest">White Forest</option>
-                        <option value="Chocolate">Chocolate</option>
-                        <option value="Red Velvet">Red Velvet</option>
-                        <option value="Rose Milk">Rose Milk</option>
-                        <option value="Blackcurrant">Blackcurrant</option>
-                        <option value="Strawberry">Strawberry</option>
-                        <option value="Butterscotch">Butterscotch</option>
-                        <option value="Blueberry">Blueberry</option>
-                        <option value="Semi Choco Truffle">Semi Choco Truffle</option>
-                        <option value="Cookies & Cream">Cookies & Cream</option>
-                        <option value="KitKat">KitKat</option>
-                        <option value="Vancho">Vancho</option>
-                        <option value="Honey & Almond">Honey & Almond</option>
-                        <option value="Nuts">Nuts</option>
-                        <option value="Oreo">Oreo</option>
-                        <option value="Spanish Delight">Spanish Delight</option>
-                        <option value="White Chocolate Truffle">White Chocolate Truffle</option>
-                        <option value="Pistachio">Pistachio</option>
-                        <option value="Tender Coconut">Tender Coconut</option>
-                        <option value="Gulab Jamun">Gulab Jamun</option>
-                        <option value="Nutty Bubble">Nutty Bubble</option>
-                        <option value="Choco Truffle">Choco Truffle</option>
-                        <option value="Rasmalai">Rasmalai</option>
-                        <option value="Ferrero Rocher">Ferrero Rocher</option>
-                        <option value="Raffaello">Raffaello</option>
-                        <option value="Classic Brownie">Classic Brownie</option>
-                        <option value="Triple Chocolate Brownie">Triple Chocolate Brownie</option>
-                        <option value="Double Chocolate Brownie">Double Chocolate Brownie</option>
+                        {getFlavoursForType(formData.product_type).map((flavour) => (
+                          <option key={flavour} value={flavour}>{flavour}</option>
+                        ))}
                         <option value="Other">Other</option>
                       </select>
                     </div>
@@ -587,6 +648,32 @@ export default function Orders() {
                       </select>
                     </div>
                     <div>
+                      <label className="block text-sm font-medium text-lav-700 mb-1">No. of Boxes / Units (Bulk)</label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={itemCount}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setItemCount(val);
+                          const count = Math.max(1, parseInt(val, 10) || 1);
+                          const selectedOffer = offers.find((o) => o.id === formData.offer_id);
+                          if (selectedOffer?.offer_type === "combo") {
+                            setMakingExpense(String(selectedOffer.combo_cost * count));
+                            setFormData((prev) => ({
+                              ...prev,
+                              quantity: `${count} Box${count > 1 ? "es" : ""}`,
+                              price: String(selectedOffer.combo_price * count),
+                            }));
+                          } else {
+                            setFormData((prev) => applyMenuPrice(prev, designExtra, val));
+                          }
+                        }}
+                        className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
+                      />
+                    </div>
+                    <div>
                       <label className="block text-sm font-medium text-lav-700 mb-1">Design / Customisation Extra (₹)</label>
                       <input
                         type="number"
@@ -601,6 +688,90 @@ export default function Orders() {
                         }}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                       />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-lav-700 mb-1">Order For (Channel)</label>
+                      <select
+                        value={
+                          !formData.shop_name
+                            ? "direct"
+                            : formData.shop_name === "Hypermarket"
+                              ? "hypermarket"
+                              : "other"
+                        }
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v === "direct") setFormData({ ...formData, shop_name: "" });
+                          else if (v === "hypermarket") setFormData({ ...formData, shop_name: "Hypermarket" });
+                          else setFormData({ ...formData, shop_name: "Shop" });
+                        }}
+                        className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
+                      >
+                        <option value="direct">Direct (Our Own)</option>
+                        <option value="hypermarket">Hypermarket</option>
+                        <option value="other">Other Shop</option>
+                      </select>
+                      {formData.shop_name && formData.shop_name !== "Hypermarket" && (
+                        <input
+                          type="text"
+                          placeholder="Enter shop name..."
+                          value={formData.shop_name === "Shop" ? "" : formData.shop_name}
+                          onChange={(e) => setFormData({ ...formData, shop_name: e.target.value || "Shop" })}
+                          className="mt-2 w-full rounded-xl border border-lav-200 px-4 py-2 text-sm focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
+                        />
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-lav-700 mb-1">Offer / Combo Box</label>
+                      <select
+                        value={formData.offer_id}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          const offer = offers.find((o) => o.id === id);
+                          if (!offer) {
+                            setFormData({ ...formData, offer_id: "", offer_name: "" });
+                            return;
+                          }
+                          if (offer.offer_type === "combo") {
+                            setMakingExpense(String(offer.combo_cost));
+                            setFormData({
+                              ...formData,
+                              offer_id: offer.id,
+                              offer_name: offer.name,
+                              product_type: "Combo",
+                              product_name: offer.name,
+                              quantity: "1 Box",
+                              price: String(offer.combo_price),
+                            });
+                          } else {
+                            const currentPrice = parseFloat(formData.price) || 0;
+                            const discounted =
+                              offer.offer_type === "percent"
+                                ? Math.round(currentPrice * (1 - offer.discount_value / 100))
+                                : Math.max(0, currentPrice - offer.discount_value);
+                            setFormData({
+                              ...formData,
+                              offer_id: offer.id,
+                              offer_name: offer.name,
+                              price: currentPrice > 0 ? String(discounted) : formData.price,
+                            });
+                          }
+                        }}
+                        className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
+                      >
+                        <option value="">No offer</option>
+                        {offers.filter((o) => o.is_active).map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.name} (
+                            {o.offer_type === "percent"
+                              ? `${o.discount_value}% off`
+                              : o.offer_type === "flat"
+                                ? `₹${o.discount_value} off`
+                                : `Combo ₹${o.combo_price}`}
+                            )
+                          </option>
+                        ))}
+                      </select>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-lav-700 mb-1">Estimated Making Expense (₹)</label>
@@ -627,6 +798,54 @@ export default function Orders() {
                       />
                     </div>
                   </div>
+
+                  {!editingOrder && (
+                    <div className="mt-4 space-y-2">
+                      {queuedItems.length > 0 && (
+                        <div className="rounded-xl bg-lav-50 p-3 text-xs space-y-1">
+                          <div className="font-semibold text-lav-800">
+                            Items added to this order ({queuedItems.length}):
+                          </div>
+                          {queuedItems.map((q, idx) => (
+                            <div key={idx} className="flex justify-between text-lav-700">
+                              <span>{q.product_name} ({q.flavour || q.product_type} · {q.quantity})</span>
+                              <span className="font-semibold">₹{q.price}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!formData.product_name || !formData.quantity || !formData.price) return;
+                          setQueuedItems((prev) => [
+                            ...prev,
+                            {
+                              product_type: formData.product_type,
+                              product_name: formData.product_name,
+                              flavour: formData.flavour,
+                              quantity: formData.quantity,
+                              price: formData.price,
+                              makingExpense,
+                            },
+                          ]);
+                          setFormData((prev) => ({
+                            ...prev,
+                            product_name: "",
+                            flavour: "",
+                            quantity: "",
+                            price: "",
+                          }));
+                          setMakingExpense("");
+                          setDesignExtra("0");
+                          setItemCount("1");
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-lav-300 px-3 py-1.5 text-xs font-semibold text-lav-700 hover:bg-lav-50"
+                      >
+                        + Add another item (Cake / Brownie / Bento)
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <hr className="border-lav-100" />

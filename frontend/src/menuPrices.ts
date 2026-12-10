@@ -148,6 +148,12 @@ export function lookupMenuCost(
   const pn = productName.trim().toLowerCase();
   const q = quantity.trim().toLowerCase();
 
+  if (pt === "bento cake" || pn.includes("bento") || q.includes("bento")) {
+    const half = CAKE_HALF_KG_COST[f];
+    if (half == null) return null;
+    return Math.round(half * 0.5);
+  }
+
   if (pt === "cake" || pn.includes("cake")) {
     const half = CAKE_HALF_KG_COST[f];
     if (half == null) return null;

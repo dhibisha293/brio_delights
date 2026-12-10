@@ -305,3 +305,46 @@ alter table public.recipe_ingredients
   foreign key (ingredient_id) references public.ingredients (id) on delete set null;
 
 notify pgrst, 'reload schema';
+
+-- --------------------------------------------------------
+-- SHOP ORDERS (e.g. Hypermarket / Other Shops)
+-- --------------------------------------------------------
+
+alter table public.orders add column if not exists shop_name text;
+notify pgrst, 'reload schema';
+
+-- --------------------------------------------------------
+-- SEASONAL & COMBO OFFERS MODULE
+-- --------------------------------------------------------
+
+create table if not exists public.offers (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  name text not null,
+  offer_type text not null default 'percent',
+  discount_value numeric not null default 0 check (discount_value >= 0),
+  combo_price numeric not null default 0 check (combo_price >= 0),
+  combo_cost numeric not null default 0 check (combo_cost >= 0),
+  applies_to text not null default 'all',
+  start_date date,
+  end_date date,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists offers_user_id_idx on public.offers (user_id);
+
+alter table public.offers enable row level security;
+
+drop policy if exists "offers_backend_all" on public.offers;
+create policy "offers_backend_all"
+  on public.offers
+  for all
+  using (true)
+  with check (true);
+
+alter table public.orders add column if not exists offer_id uuid;
+alter table public.orders add column if not exists offer_name text;
+
+notify pgrst, 'reload schema';

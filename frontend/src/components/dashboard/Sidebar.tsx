@@ -12,6 +12,7 @@ export default function Sidebar() {
     { to: "/customers", label: "Customers", icon: "#i-users" },
     { to: "/orders",    label: "Orders",    icon: "#i-cart" },
     { to: "/expenses",  label: "Expenses",  icon: "#i-card" },
+    { to: "/offers",    label: "Offers",    icon: "#i-tag" },
   ];
 
   return (

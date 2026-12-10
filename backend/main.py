@@ -971,6 +971,9 @@ class OrderIn(BaseModel):
     status: str = Field(default="Completed")
     payment_status: str = Field(default="Paid")
     advance_amount: Optional[float] = Field(default=None, ge=0)
+    shop_name: Optional[str] = None
+    offer_id: Optional[str] = None
+    offer_name: Optional[str] = None
     notes: Optional[str] = None
 
 class OrderOut(OrderIn):
@@ -993,6 +996,9 @@ def _order_out(row: dict) -> OrderOut:
         status=row["status"],
         payment_status=row["payment_status"],
         advance_amount=float(row["advance_amount"]) if row.get("advance_amount") is not None else None,
+        shop_name=row.get("shop_name"),
+        offer_id=row.get("offer_id"),
+        offer_name=row.get("offer_name"),
         notes=row.get("notes"),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
@@ -1027,6 +1033,9 @@ def add_order(body: OrderIn, user_id: str = Depends(_current_user_id)):
             "status": body.status,
             "payment_status": body.payment_status,
             "advance_amount": body.advance_amount,
+            "shop_name": body.shop_name.strip() if body.shop_name else None,
+            "offer_id": body.offer_id,
+            "offer_name": body.offer_name.strip() if body.offer_name else None,
             "notes": body.notes.strip() if body.notes else None
         }).execute()
         rows = result.data or []
@@ -1070,6 +1079,9 @@ def update_order(order_id: str, body: OrderIn, user_id: str = Depends(_current_u
             "status": body.status,
             "payment_status": body.payment_status,
             "advance_amount": body.advance_amount,
+            "shop_name": body.shop_name.strip() if body.shop_name else None,
+            "offer_id": body.offer_id,
+            "offer_name": body.offer_name.strip() if body.offer_name else None,
             "notes": body.notes.strip() if body.notes else None,
             "updated_at": "now()"
         }).eq("id", order_id).eq("user_id", user_id).execute()
@@ -1561,6 +1573,111 @@ def update_settings(body: SettingsIn, user_id: str = Depends(_current_user_id)):
         )
     except Exception as exc:
         raise _missing_table_error(exc, "profiles")
+
+
+# -----------------------------------------------------------------------------
+# OFFERS MODULE
+# -----------------------------------------------------------------------------
+
+class OfferIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    offer_type: str = Field(default="percent")  # percent | flat | combo
+    discount_value: float = Field(default=0, ge=0)
+    combo_price: float = Field(default=0, ge=0)
+    combo_cost: float = Field(default=0, ge=0)
+    applies_to: str = Field(default="all")
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+    is_active: bool = Field(default=True)
+
+class OfferOut(OfferIn):
+    id: str
+    created_at: str
+    updated_at: str
+
+def _offer_out(row: dict) -> OfferOut:
+    return OfferOut(
+        id=row["id"],
+        name=row["name"],
+        offer_type=row.get("offer_type") or "percent",
+        discount_value=float(row.get("discount_value") or 0),
+        combo_price=float(row.get("combo_price") or 0),
+        combo_cost=float(row.get("combo_cost") or 0),
+        applies_to=row.get("applies_to") or "all",
+        start_date=row.get("start_date"),
+        end_date=row.get("end_date"),
+        is_active=bool(row.get("is_active", True)),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+@app.get("/offers", response_model=List[OfferOut])
+def list_offers(user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        res = sb.table("offers").select("*").eq("user_id", user_id).order("created_at", desc=True).execute()
+        return [_offer_out(r) for r in (res.data or [])]
+    except Exception as exc:
+        raise _missing_table_error(exc, "offers")
+
+@app.post("/offers", response_model=OfferOut)
+def add_offer(body: OfferIn, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        res = sb.table("offers").insert({
+            "user_id": user_id,
+            "name": body.name.strip(),
+            "offer_type": body.offer_type,
+            "discount_value": body.discount_value,
+            "combo_price": body.combo_price,
+            "combo_cost": body.combo_cost,
+            "applies_to": body.applies_to,
+            "start_date": body.start_date.isoformat() if body.start_date else None,
+            "end_date": body.end_date.isoformat() if body.end_date else None,
+            "is_active": body.is_active,
+        }).execute()
+        rows = res.data or []
+        if not rows:
+            raise _auth_error("Could not save offer.")
+        return _offer_out(rows[0])
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _missing_table_error(exc, "offers")
+
+@app.put("/offers/{offer_id}", response_model=OfferOut)
+def update_offer(offer_id: str, body: OfferIn, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        res = sb.table("offers").update({
+            "name": body.name.strip(),
+            "offer_type": body.offer_type,
+            "discount_value": body.discount_value,
+            "combo_price": body.combo_price,
+            "combo_cost": body.combo_cost,
+            "applies_to": body.applies_to,
+            "start_date": body.start_date.isoformat() if body.start_date else None,
+            "end_date": body.end_date.isoformat() if body.end_date else None,
+            "is_active": body.is_active,
+            "updated_at": "now()",
+        }).eq("id", offer_id).eq("user_id", user_id).execute()
+        rows = res.data or []
+        if not rows:
+            raise _auth_error("Offer not found.", 404)
+        return _offer_out(rows[0])
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _missing_table_error(exc, "offers")
+
+@app.delete("/offers/{offer_id}")
+def delete_offer(offer_id: str, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        sb.table("offers").delete().eq("id", offer_id).eq("user_id", user_id).execute()
+    except Exception as exc:
+        raise _missing_table_error(exc, "offers")
+    return {"ok": True}
 
 
 if __name__ == "__main__":

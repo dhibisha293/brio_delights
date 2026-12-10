@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ProfitPeriod } from "../../pages/Dashboard";
+import type { ProfitPeriod, ChannelFilter } from "../../pages/Dashboard";
 
 interface StatsStripProps {
   totalOrders: number;
@@ -10,6 +10,8 @@ interface StatsStripProps {
   profit: number;
   profitPeriod: ProfitPeriod;
   onProfitPeriodChange: (period: ProfitPeriod) => void;
+  channelFilter: ChannelFilter;
+  onChannelFilterChange: (channel: ChannelFilter) => void;
 }
 
 function useCountUp(target: number, prefix: string = ""): string {
@@ -64,6 +66,8 @@ export default function StatsStrip({
   profit,
   profitPeriod,
   onProfitPeriodChange,
+  channelFilter,
+  onChannelFilterChange,
 }: StatsStripProps) {
   const totalOrdersStr = useCountUp(totalOrders, "");
   const totalSalesStr = useCountUp(totalSales, "₹");
@@ -72,7 +76,50 @@ export default function StatsStrip({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "20px" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px", marginTop: "20px" }}>
+        <div
+          role="group"
+          aria-label="Order channel filter"
+          style={{
+            display: "inline-flex",
+            gap: "2px",
+            padding: "3px",
+            borderRadius: "999px",
+            background: "var(--line)",
+          }}
+        >
+          {(
+            [
+              { id: "all", label: "All" },
+              { id: "direct", label: "Our Own" },
+              { id: "shop", label: "Shop" },
+              { id: "offers", label: "Offers" },
+            ] as const
+          ).map((opt) => {
+            const active = channelFilter === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onChannelFilterChange(opt.id)}
+                aria-pressed={active}
+                style={{
+                  border: 0,
+                  borderRadius: "999px",
+                  padding: "4px 12px",
+                  fontSize: "12px",
+                  fontWeight: active ? 700 : 500,
+                  cursor: "pointer",
+                  background: active ? "var(--hero)" : "transparent",
+                  color: active ? "#fff" : "var(--ink)",
+                  transition: "background-color 0.15s ease, color 0.15s ease",
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
         <div
           role="group"
           aria-label="Dashboard period filter"

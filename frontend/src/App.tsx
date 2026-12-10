@@ -9,6 +9,7 @@ const Recipes = lazy(() => import("./pages/Recipes"));
 const Customers = lazy(() => import("./pages/Customers"));
 const Orders = lazy(() => import("./pages/Orders"));
 const Expenses = lazy(() => import("./pages/Expenses"));
+const Offers = lazy(() => import("./pages/Offers"));
 const Settings = lazy(() => import("./pages/Settings"));
 
 export default function App() {
@@ -42,6 +43,7 @@ export default function App() {
           <Route path="/customers" element={<Customers />} />
           <Route path="/orders" element={<Orders />} />
           <Route path="/expenses" element={<Expenses />} />
+          <Route path="/offers" element={<Offers />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/home" element={<Navigate to="/dashboard" replace />} />
         </Route>
