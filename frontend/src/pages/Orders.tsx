@@ -12,8 +12,8 @@ import {
   DollarSign,
   Package,
 } from "lucide-react";
-import { Order, listOrders, addOrder, updateOrder, deleteOrder } from "../api";
-import { lookupMenuPrice } from "../menuPrices";
+import { Order, listOrders, addOrder, updateOrder, deleteOrder, addExpense } from "../api";
+import { lookupMenuPrice, lookupMenuCost } from "../menuPrices";
 
 export default function Orders() {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -33,11 +33,16 @@ export default function Orders() {
   const [orderToDelete, setOrderToDelete] = useState<Order | null>(null);
 
   const [designExtra, setDesignExtra] = useState("0");
+  const [makingExpense, setMakingExpense] = useState("");
 
   const applyMenuPrice = (next: typeof formData, extraStr = designExtra) => {
+    const extra = Math.max(0, parseFloat(extraStr) || 0);
+    const cost = lookupMenuCost(next.product_type, next.product_name, next.flavour, next.quantity);
+    if (cost !== null) {
+      setMakingExpense(String(cost + extra));
+    }
     const base = lookupMenuPrice(next.product_type, next.product_name, next.flavour, next.quantity);
     if (base !== null) {
-      const extra = Math.max(0, parseFloat(extraStr) || 0);
       return { ...next, price: String(base + extra) };
     }
     return next;
@@ -137,6 +142,16 @@ export default function Orders() {
         await updateOrder(editingOrder.id, payload);
       } else {
         await addOrder(payload);
+        const expAmt = parseFloat(makingExpense);
+        if (!Number.isNaN(expAmt) && expAmt > 0) {
+          const parts = [payload.flavour, payload.quantity].filter(Boolean).join(" · ");
+          await addExpense({
+            title: `Order: ${payload.product_name}${parts ? ` (${parts})` : ""}`,
+            category: "Ingredients",
+            amount: expAmt,
+            expense_date: payload.order_date,
+          }).catch((err) => console.error("Failed to auto-record order expense", err));
+        }
       }
       setIsFormOpen(false);
       loadOrders();
@@ -552,7 +567,7 @@ export default function Orders() {
                       <select
                         required
                         value={formData.quantity}
-                        onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
+                        onChange={(e) => setFormData(applyMenuPrice({ ...formData, quantity: e.target.value }))}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
                       >
                         <option value="">Select quantity...</option>
@@ -584,6 +599,18 @@ export default function Orders() {
                           setDesignExtra(val);
                           setFormData((prev) => applyMenuPrice(prev, val));
                         }}
+                        className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-lav-700 mb-1">Estimated Making Expense (₹)</label>
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        placeholder="Auto-calculated"
+                        value={makingExpense}
+                        onChange={(e) => setMakingExpense(e.target.value)}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                       />
                     </div>

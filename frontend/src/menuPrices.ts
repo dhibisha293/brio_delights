@@ -66,6 +66,17 @@ const BROWNIE_HALF_KG: Record<string, number> = {
   browndie: 600,
 };
 
+function parseKgMultiplier(q: string): number {
+  if (q.includes("1/4")) return 0.5;
+  if (q.includes("1/2")) return 1;
+  const match = q.match(/(\d+(?:\.\d+)?)\s*kg/);
+  if (match) {
+    const kg = parseFloat(match[1]);
+    if (!Number.isNaN(kg) && kg > 0) return kg / 0.5;
+  }
+  return 1;
+}
+
 export function lookupMenuPrice(
   productType: string,
   productName: string,
@@ -84,17 +95,63 @@ export function lookupMenuPrice(
   if (pt === "brownie" || pn.includes("brownie")) {
     const base = BROWNIE_HALF_KG[f];
     if (base == null) return null;
-    if (q.includes("1 kg") || q.includes("1kg")) return base * 2;
-    return base;
+    return Math.round(base * parseKgMultiplier(q));
   }
 
   if (pt === "cake" || pn.includes("cake")) {
     const half = CAKE_HALF_KG[f];
     if (half == null) return null;
-    if (q.includes("1 kg") || q.includes("1kg")) return half * 2;
-    if (q.includes("1.5") || q.includes("1.5kg")) return half * 3;
-    if (q.includes("2 kg") || q.includes("2kg")) return half * 4;
-    return half;
+    return Math.round(half * parseKgMultiplier(q));
+  }
+
+  return null;
+}
+
+const CAKE_HALF_KG_COST: Record<string, number> = {
+  vanilla: 135,
+  "black forest": 165,
+  "white forest": 170,
+  chocolate: 178,
+  "red velvet": 170,
+  "rose milk": 165,
+  blackcurrant: 175,
+  strawberry: 170,
+  butterscotch: 175,
+  blueberry: 185,
+  "semi choco truffle": 185,
+  "cookies & cream": 175,
+  kitkat: 195,
+  vancho: 185,
+  "honey & almond": 185,
+  nuts: 185,
+  oreo: 175,
+  "spanish delight": 195,
+  "white chocolate truffle": 195,
+  pistachio: 220,
+  "tender coconut": 180,
+  "gulab jamun": 195,
+  "nutty bubble": 190,
+  "choco truffle": 205,
+  rasmalai: 215,
+  "ferrero rocher": 245,
+  raffaello: 230,
+};
+
+export function lookupMenuCost(
+  productType: string,
+  productName: string,
+  flavour: string,
+  quantity: string
+): number | null {
+  const f = flavour.trim().toLowerCase();
+  const pt = productType.trim().toLowerCase();
+  const pn = productName.trim().toLowerCase();
+  const q = quantity.trim().toLowerCase();
+
+  if (pt === "cake" || pn.includes("cake")) {
+    const half = CAKE_HALF_KG_COST[f];
+    if (half == null) return null;
+    return Math.round(half * parseKgMultiplier(q));
   }
 
   return null;
