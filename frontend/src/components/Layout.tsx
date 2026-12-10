@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import AIChatWidget from "./AIChatWidget";
+import ChristmasSnow from "./ChristmasSnow";
 import { useAuth } from "../AuthContext";
 import { Sidebar, TopBar, DashboardIcons } from "./dashboard";
 
@@ -33,6 +34,7 @@ export default function Layout() {
         <Outlet />
       </main>
       <AIChatWidget />
+      <ChristmasSnow />
     </div>
   );
 }

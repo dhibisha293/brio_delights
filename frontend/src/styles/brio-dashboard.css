@@ -893,3 +893,42 @@ body {
     bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* -----------------------------------------------------------------------------
+   CHRISTMAS 3D SNOWFALL
+----------------------------------------------------------------------------- */
+.christmas-snow {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  overflow: hidden;
+  perspective: 600px;
+}
+
+.snowflake-3d {
+  position: absolute;
+  top: -10%;
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(194, 37, 92, 0.55), 0 0 3px rgba(168, 30, 77, 0.45);
+  will-change: transform;
+  animation: snowFall3d linear infinite;
+}
+
+@keyframes snowFall3d {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate3d(1, 1, 0, 0deg);
+  }
+  50% {
+    transform: translate3d(24px, 50vh, 40px) rotate3d(1, 1, 0, 180deg);
+  }
+  100% {
+    transform: translate3d(-16px, 110vh, 0) rotate3d(1, 1, 0, 360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .christmas-snow {
+    display: none;
+  }
+}
