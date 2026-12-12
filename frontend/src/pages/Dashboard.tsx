@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Order, Offer, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers } from "../api";
+import { Order, Offer, Ingredient, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers, listIngredients } from "../api";
 import { lookupMenuCost, lookupMenuPrice } from "../menuPrices";
 import {
   AwningHero,
@@ -38,6 +38,7 @@ export default function Dashboard() {
   const [pantryItems, setPantryItems] = useState<PantryItem[]>([]);
   const [expenseItems, setExpenseItems] = useState<Expense[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [lowStockItems, setLowStockItems] = useState<Ingredient[]>([]);
   const [profitPeriod, setProfitPeriod] = useState<ProfitPeriod>("month");
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all");
   const [showDonatedDetails, setShowDonatedDetails] = useState(false);
@@ -56,11 +57,15 @@ export default function Dashboard() {
         return [] as Expense[];
       }),
       listOffers().catch(() => [] as Offer[]),
-    ]).then(([ordersData, pantryData, expensesData, offersData]) => {
+      listIngredients().catch(() => [] as Ingredient[]),
+    ]).then(([ordersData, pantryData, expensesData, offersData, ingredientsData]) => {
       setOrders(ordersData);
       setPantryItems(pantryData);
       setExpenseItems(expensesData);
       setOffers(offersData);
+      setLowStockItems(
+        ingredientsData.filter((ing) => ing.current_stock <= ing.minimum_stock)
+      );
     });
   }, []);
 
@@ -262,6 +267,24 @@ export default function Dashboard() {
             </div>
           );
         })()}
+
+        {lowStockItems.length > 0 && (
+          <div className="card" style={{ padding: "14px 20px", marginBottom: "18px", borderLeft: "4px solid #dc2626" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: "0.95rem", color: "#dc2626" }}>
+                  Low Stock Alert ({lowStockItems.length} ingredient{lowStockItems.length === 1 ? "" : "s"})
+                </div>
+                <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+                  {lowStockItems.slice(0, 4).map((i) => `${i.name} (${i.current_stock} ${i.unit})`).join(" · ")}
+                </div>
+              </div>
+              <a href="/pantry" style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--hero)", textDecoration: "none", whiteSpace: "nowrap" }}>
+                Restock →
+              </a>
+            </div>
+          </div>
+        )}
 
         <div className="lower">
           <BestSellers orders={filteredOrders} />

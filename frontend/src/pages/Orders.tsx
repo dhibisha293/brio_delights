@@ -39,7 +39,7 @@ const BROWNIE_FLAVOURS = [
 ];
 
 function getFlavoursForType(productType: string): string[] {
-  if (productType === "Cake") return CAKE_FLAVOURS;
+  if (productType === "Cake" || productType === "Piece Cake") return CAKE_FLAVOURS;
   if (productType === "Bento Cake") return BENTO_FLAVOURS;
   if (productType === "Brownie") return BROWNIE_FLAVOURS;
   return Array.from(new Set([...CAKE_FLAVOURS, ...BROWNIE_FLAVOURS]));
@@ -101,6 +101,7 @@ export default function Orders() {
     price: "",
     order_date: new Date().toISOString().split("T")[0],
     delivery_date: "",
+    delivery_time: "",
     status: "Completed",
     payment_status: "Paid",
     advance_amount: "",
@@ -125,6 +126,10 @@ export default function Orders() {
   useEffect(() => {
     loadOrders();
     listOffers().then(setOffers).catch(() => {});
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("new") === "1") {
+      openForm();
+    }
   }, []);
 
   useEffect(() => {
@@ -154,6 +159,7 @@ export default function Orders() {
         price: order.price.toString(),
         order_date: order.order_date,
         delivery_date: order.delivery_date || "",
+        delivery_time: "",
         status: order.status,
         payment_status: order.payment_status,
         advance_amount: order.advance_amount ? order.advance_amount.toString() : "",
@@ -174,6 +180,7 @@ export default function Orders() {
         price: "",
         order_date: new Date().toISOString().split("T")[0],
         delivery_date: "",
+        delivery_time: "",
         status: "Completed",
         payment_status: "Paid",
         advance_amount: "",
@@ -213,6 +220,45 @@ export default function Orders() {
 
       if (editingOrder) {
         await updateOrder(editingOrder.id, payload);
+        const digits = (payload.customer_phone || "").replace(/\D/g, "");
+        const phone = digits.length === 10 ? `91${digits}` : digits;
+        const adv = payload.advance_amount ?? 0;
+        const bal = Math.max(0, payload.price - adv);
+        let msgLines: (string | null)[];
+        if (payload.status === "Delivered" && payload.payment_status !== "Paid") {
+          msgLines = [
+            `Thank you for ordering from *Brio Delights*, ${payload.customer_name}!`,
+            `Your order (${payload.product_name} · ${payload.quantity}) has been *Delivered*.`,
+            `Your payment is still pending — please pay the balance of *₹${bal.toLocaleString("en-IN")}* at your convenience. Thank you!`,
+          ];
+        } else if (payload.status === "Delivered" && payload.payment_status === "Paid") {
+          msgLines = [
+            `Thank you so much for ordering from *Brio Delights*, ${payload.customer_name}! 🎂`,
+            `Your order (${payload.product_name} · ${payload.quantity}) has been *Delivered* and payment (*₹${payload.price.toLocaleString("en-IN")}*) is complete.`,
+            `We hope you love every bite and look forward to serving you again!`,
+          ];
+        } else if (payload.status === "Completed") {
+          msgLines = [
+            `Hello ${payload.customer_name}! ✨`,
+            `Your *Brio Delights* order (${payload.product_name} · ${payload.quantity}) is *Completed* and ready!`,
+            `Please come and pick up your order at your convenience. ${payload.payment_status !== "Paid" ? `Balance due: *₹${bal.toLocaleString("en-IN")}*.` : `Payment: Paid.`}`,
+            `We can't wait for you to enjoy it! 🎂`,
+          ];
+        } else {
+          msgLines = [
+            `*Brio Delights — Order Update*`,
+            `Customer: ${payload.customer_name}`,
+            `Item: ${payload.product_name} (${payload.quantity})`,
+            `Total: ₹${payload.price.toLocaleString("en-IN")}`,
+            payload.payment_status !== "Paid" ? `Balance Due: ₹${bal.toLocaleString("en-IN")}` : `Payment: Paid`,
+            `Status: ${payload.status}`,
+          ];
+        }
+        const text = msgLines.filter(Boolean).join("\n");
+        const url = phone
+          ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
+          : `https://wa.me/?text=${encodeURIComponent(text)}`;
+        window.open(url, "_blank", "noopener,noreferrer");
       } else {
         const itemsToSave = [
           ...queuedItems,
@@ -248,6 +294,33 @@ export default function Orders() {
           }
         }
         setQueuedItems([]);
+
+        {
+          const digits = (payload.customer_phone || "").replace(/\D/g, "");
+          const phone = digits.length === 10 ? `91${digits}` : digits;
+          const adv = payload.advance_amount ?? 0;
+          const totalSum = itemsToSave.reduce((acc, it) => acc + (parseFloat(it.price) || 0), 0);
+          const bal = Math.max(0, totalSum - adv);
+          const itemNames = itemsToSave.map((it) => `${it.product_name || payload.product_name} (${it.quantity})`).join(", ");
+          const deliveryStr = payload.delivery_date
+            ? `${payload.delivery_date}${formData.delivery_time ? ` at ${formData.delivery_time}` : ""}`
+            : null;
+          const lines = [
+            `*Brio Delights — Order Confirmation*`,
+            `Customer: ${payload.customer_name}`,
+            `Items: ${itemNames}`,
+            `Order Date: ${payload.order_date}`,
+            deliveryStr ? `Delivery: ${deliveryStr}` : null,
+            `Total: ₹${totalSum.toLocaleString("en-IN")}`,
+            adv > 0 ? `Advance Paid: ₹${adv.toLocaleString("en-IN")}` : `Advance: Not Paid`,
+            payload.payment_status !== "Paid" ? `Balance Due: ₹${bal.toLocaleString("en-IN")}` : `Payment: Paid`,
+            `Status: ${payload.status}`,
+          ].filter(Boolean).join("\n");
+          const url = phone
+            ? `https://wa.me/${phone}?text=${encodeURIComponent(lines)}`
+            : `https://wa.me/?text=${encodeURIComponent(lines)}`;
+          window.open(url, "_blank", "noopener,noreferrer");
+        }
       }
       setIsFormOpen(false);
       loadOrders();
@@ -642,16 +715,19 @@ export default function Orders() {
                           const nextProductName =
                             nextType === "Cake"
                               ? "Custom Cake"
-                              : nextType === "Bento Cake"
-                                ? "Bento Cake"
-                                : nextType === "Brownie"
-                                  ? "Brownie Piece"
-                                  : formData.product_name;
+                              : nextType === "Piece Cake"
+                                ? "Piece Cake"
+                                : nextType === "Bento Cake"
+                                  ? "Bento Cake"
+                                  : nextType === "Brownie"
+                                    ? "Brownie Piece"
+                                    : formData.product_name;
                           setFormData(applyMenuPrice({ ...formData, product_type: nextType, product_name: nextProductName, flavour: nextFlavour, quantity: nextQty }));
                         }}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                       >
                         <option value="Cake">Cake</option>
+                        <option value="Piece Cake">Piece Cake</option>
                         <option value="Bento Cake">Bento Cake</option>
                         <option value="Brownie">Brownie</option>
                         <option value="Cupcake">Cupcake</option>
@@ -795,12 +871,13 @@ export default function Orders() {
                       )}
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Estimated Making Expense (₹)</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1">Estimated Making Expense (₹) *</label>
                       <input
                         type="number"
                         step="1"
                         min="0"
-                        placeholder="Auto-calculated"
+                        required
+                        placeholder="Enter making expense"
                         value={makingExpense}
                         onChange={(e) => setMakingExpense(e.target.value)}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
@@ -891,6 +968,16 @@ export default function Orders() {
                         type="date"
                         value={formData.delivery_date}
                         onChange={(e) => setFormData({ ...formData, delivery_date: e.target.value })}
+                        className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-lav-700 mb-1">Delivery Time (Optional)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 10:00 AM"
+                        value={formData.delivery_time}
+                        onChange={(e) => setFormData({ ...formData, delivery_time: e.target.value })}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                       />
                     </div>
@@ -1068,7 +1155,32 @@ export default function Orders() {
 
             </div>
 
-            <div className="border-t border-lav-100 bg-lav-50/50 px-6 py-4 flex justify-end gap-3 rounded-b-3xl">
+            <div className="border-t border-lav-100 bg-lav-50/50 px-6 py-4 flex flex-wrap justify-end gap-3 rounded-b-3xl">
+              <button
+                onClick={() => {
+                  const digits = (selectedOrder.customer_phone || "").replace(/\D/g, "");
+                  const phone = digits.length === 10 ? `91${digits}` : digits;
+                  const adv = selectedOrder.advance_amount ?? 0;
+                  const bal = Math.max(0, selectedOrder.price - adv);
+                  const lines = [
+                    `*Brio Delights — Order Summary*`,
+                    `Customer: ${selectedOrder.customer_name}`,
+                    `Item: ${selectedOrder.product_name}${selectedOrder.flavour ? ` (${selectedOrder.flavour})` : ""}`,
+                    `Quantity: ${selectedOrder.quantity}`,
+                    `Total: ₹${selectedOrder.price.toLocaleString("en-IN")}`,
+                    adv > 0 ? `Advance Paid: ₹${adv.toLocaleString("en-IN")}` : null,
+                    selectedOrder.payment_status !== "Paid" ? `Balance Due: ₹${bal.toLocaleString("en-IN")}` : `Payment: Paid`,
+                    selectedOrder.delivery_date ? `Delivery: ${selectedOrder.delivery_date}` : null,
+                  ].filter(Boolean).join("\n");
+                  const url = phone
+                    ? `https://wa.me/${phone}?text=${encodeURIComponent(lines)}`
+                    : `https://wa.me/?text=${encodeURIComponent(lines)}`;
+                  window.open(url, "_blank", "noopener,noreferrer");
+                }}
+                className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
+              >
+                Send on WhatsApp
+              </button>
               <button
                 onClick={() => {
                   setIsDetailsOpen(false);

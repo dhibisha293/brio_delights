@@ -30,7 +30,7 @@ export default function OrdersRing({
     if (onAddOrder) {
       onAddOrder();
     } else {
-      navigate("/orders");
+      navigate("/orders?new=1");
     }
   };
 

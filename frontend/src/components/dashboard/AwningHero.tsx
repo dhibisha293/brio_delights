@@ -113,7 +113,7 @@ export default function AwningHero({
       onNewOrder();
     } else {
       setTimeout(() => {
-        navigate("/orders");
+        navigate("/orders?new=1");
       }, 250);
     }
   };

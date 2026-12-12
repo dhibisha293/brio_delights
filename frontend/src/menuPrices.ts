@@ -98,6 +98,10 @@ export function lookupMenuPrice(
     return Math.round(base * parseKgMultiplier(q));
   }
 
+  if (pt === "piece cake" || pn === "piece cake") {
+    return null;
+  }
+
   if (pt === "cake" || pn.includes("cake")) {
     const half = CAKE_HALF_KG[f];
     if (half == null) return null;
@@ -162,6 +166,14 @@ export function lookupMenuCost(
     const half = BROWNIE_HALF_KG_COST[f];
     if (half == null) return null;
     return Math.round(half * parseKgMultiplier(q));
+  }
+
+  if (pt === "piece cake" || pn === "piece cake") {
+    return null;
+  }
+
+  if (pt === "piece cake" || pn === "piece cake") {
+    return null;
   }
 
   if (pt === "cake" || pn.includes("cake")) {
