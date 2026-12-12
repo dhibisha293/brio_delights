@@ -12,7 +12,7 @@ import {
   DollarSign,
   Package,
 } from "lucide-react";
-import { Order, Offer, listOrders, addOrder, updateOrder, deleteOrder, addExpense, listOffers } from "../api";
+import { Order, Offer, listOrders, addOrder, updateOrder, deleteOrder, addExpense, listExpenses, updateExpense, deleteExpense, listOffers, formatDateDDMMYYYY } from "../api";
 import { lookupMenuPrice, lookupMenuCost } from "../menuPrices";
 
 const CAKE_FLAVOURS = [
@@ -66,6 +66,22 @@ export default function Orders() {
   const [designExtra, setDesignExtra] = useState("0");
   const [makingExpense, setMakingExpense] = useState("");
   const [itemCount, setItemCount] = useState("1");
+  const [orderSource, setOrderSource] = useState<"WhatsApp" | "Instagram" | "Direct">("WhatsApp");
+  const [saveAction, setSaveAction] = useState<"save" | "whatsapp" | "copy">("save");
+
+  const dispatchOrderMessage = (text: string, phoneRaw?: string | null, action: "save" | "whatsapp" | "copy" = saveAction) => {
+    if (action === "save") return;
+    if (action === "copy") {
+      navigator.clipboard?.writeText(text).catch(() => {});
+      return;
+    }
+    const digits = (phoneRaw || "").replace(/\D/g, "");
+    const phone = digits.length === 10 ? `91${digits}` : digits;
+    const url = phone
+      ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
   const [queuedItems, setQueuedItems] = useState<
     Array<{
       product_type: string;
@@ -220,8 +236,31 @@ export default function Orders() {
 
       if (editingOrder) {
         await updateOrder(editingOrder.id, payload);
-        const digits = (payload.customer_phone || "").replace(/\D/g, "");
-        const phone = digits.length === 10 ? `91${digits}` : digits;
+        const expAmt = parseFloat(makingExpense);
+        if (!Number.isNaN(expAmt) && expAmt > 0) {
+          const parts = [payload.flavour, payload.quantity].filter(Boolean).join(" · ");
+          const expTitle = `Order: ${payload.product_name}${parts ? ` (${parts})` : ""}`;
+          const existingExps = await listExpenses({
+            start_date: payload.order_date,
+            end_date: payload.order_date,
+          }).catch(() => []);
+          const match = existingExps.find((e) => e.title === expTitle);
+          if (match) {
+            await updateExpense(match.id, {
+              title: expTitle,
+              category: "Ingredients",
+              amount: expAmt,
+              expense_date: payload.order_date,
+            }).catch(() => {});
+          } else {
+            await addExpense({
+              title: expTitle,
+              category: "Ingredients",
+              amount: expAmt,
+              expense_date: payload.order_date,
+            }).catch(() => {});
+          }
+        }
         const adv = payload.advance_amount ?? 0;
         const bal = Math.max(0, payload.price - adv);
         let msgLines: (string | null)[];
@@ -261,10 +300,7 @@ export default function Orders() {
           ];
         }
         const text = msgLines.filter(Boolean).join("\n");
-        const url = phone
-          ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
-          : `https://wa.me/?text=${encodeURIComponent(text)}`;
-        window.open(url, "_blank", "noopener,noreferrer");
+        dispatchOrderMessage(text, payload.customer_phone);
       } else {
         const itemsToSave = [
           ...queuedItems,
@@ -302,8 +338,6 @@ export default function Orders() {
         setQueuedItems([]);
 
         {
-          const digits = (payload.customer_phone || "").replace(/\D/g, "");
-          const phone = digits.length === 10 ? `91${digits}` : digits;
           const adv = payload.advance_amount ?? 0;
           const totalSum = itemsToSave.reduce((acc, it) => acc + (parseFloat(it.price) || 0), 0);
           const bal = Math.max(0, totalSum - adv);
@@ -315,17 +349,14 @@ export default function Orders() {
             `*Brio Delights — Order Confirmation*`,
             `Customer: ${payload.customer_name}`,
             `Items: ${itemNames}`,
-            `Order Date: ${payload.order_date}`,
-            deliveryStr ? `Delivery: ${deliveryStr}` : null,
+            `Order Date: ${formatDateDDMMYYYY(payload.order_date)}`,
+            deliveryStr ? `Delivery: ${formatDateDDMMYYYY(payload.delivery_date)}${formData.delivery_time ? ` at ${formData.delivery_time}` : ""}` : null,
             `Total: ₹${totalSum.toLocaleString("en-IN")}`,
             adv > 0 ? `Advance Paid: ₹${adv.toLocaleString("en-IN")}` : `Advance: Not Paid`,
             payload.payment_status !== "Paid" ? `Balance Due: ₹${bal.toLocaleString("en-IN")}` : `Payment: Paid`,
             `Status: ${payload.status}`,
           ].filter(Boolean).join("\n");
-          const url = phone
-            ? `https://wa.me/${phone}?text=${encodeURIComponent(lines)}`
-            : `https://wa.me/?text=${encodeURIComponent(lines)}`;
-          window.open(url, "_blank", "noopener,noreferrer");
+          dispatchOrderMessage(lines, payload.customer_phone);
         }
       }
       setIsFormOpen(false);
@@ -339,6 +370,16 @@ export default function Orders() {
     if (!orderToDelete) return;
     try {
       await deleteOrder(orderToDelete.id);
+      const parts = [orderToDelete.flavour, orderToDelete.quantity].filter(Boolean).join(" · ");
+      const expectedTitle = `Order: ${orderToDelete.product_name}${parts ? ` (${parts})` : ""}`;
+      const exps = await listExpenses({
+        start_date: orderToDelete.order_date,
+        end_date: orderToDelete.order_date,
+      }).catch(() => []);
+      const match = exps.find((e) => e.title === expectedTitle);
+      if (match) {
+        await deleteExpense(match.id).catch(() => {});
+      }
       setIsDeleteOpen(false);
       setOrderToDelete(null);
       loadOrders();
@@ -989,6 +1030,18 @@ export default function Orders() {
                       />
                     </div>
                     <div>
+                      <label className="block text-sm font-medium text-lav-700 mb-1">Order Source</label>
+                      <select
+                        value={orderSource}
+                        onChange={(e) => setOrderSource(e.target.value as "WhatsApp" | "Instagram" | "Direct")}
+                        className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
+                      >
+                        <option value="WhatsApp">WhatsApp (Auto-open chat)</option>
+                        <option value="Instagram">Instagram (Copy message &amp; open DM)</option>
+                        <option value="Direct">Direct / Walk-in (No message)</option>
+                      </select>
+                    </div>
+                    <div>
                       <label className="block text-sm font-medium text-lav-700 mb-1">Order Status *</label>
                       <select
                         required
@@ -1057,9 +1110,24 @@ export default function Orders() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-lav-600 px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-lav-700 shadow-md shadow-lav-500/20"
+                  onClick={() => setSaveAction("save")}
+                  className="rounded-xl border border-lav-300 bg-white px-4 py-2.5 text-sm font-medium text-lav-800 transition-colors hover:bg-lav-50"
                 >
-                  {editingOrder ? "Save Changes" : "Create Order"}
+                  {editingOrder ? "Save Changes" : "Save Order"}
+                </button>
+                <button
+                  type="submit"
+                  onClick={() => setSaveAction("copy")}
+                  className="rounded-xl bg-lav-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-lav-700"
+                >
+                  Save &amp; Copy Text
+                </button>
+                <button
+                  type="submit"
+                  onClick={() => setSaveAction("whatsapp")}
+                  className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
+                >
+                  Save &amp; Send WhatsApp
                 </button>
               </div>
             </form>

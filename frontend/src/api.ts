@@ -514,3 +514,13 @@ export function updateOffer(id: string, body: OfferIn) {
 export function deleteOffer(id: string) {
   return request<{ ok: boolean }>(`/offers/${id}`, { method: "DELETE" });
 }
+
+export function formatDateDDMMYYYY(dateStr: string | null | undefined): string {
+  if (!dateStr) return "";
+  const clean = dateStr.slice(0, 10);
+  const parts = clean.split("-");
+  if (parts.length === 3 && parts[0].length === 4) {
+    return `${parts[2]}-${parts[1]}-${parts[0]}`;
+  }
+  return clean;
+}

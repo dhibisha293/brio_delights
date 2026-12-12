@@ -7,6 +7,7 @@ import {
   addExpense,
   updateExpense,
   deleteExpense,
+  formatDateDDMMYYYY,
 } from "../api";
 
 const CATEGORIES = ["Ingredients", "Packaging", "Utilities", "Rent", "Equipment", "Delivery", "Marketing", "Other"];
@@ -241,7 +242,7 @@ export default function Expenses() {
               <div>
                 <div className="font-bold" style={{ color: "var(--ink)" }}>{e.title}</div>
                 <div className="text-xs" style={{ color: "var(--muted)" }}>
-                  {e.category} · {e.expense_date}{e.notes ? ` · ${e.notes}` : ""}
+                  {e.category} · {formatDateDDMMYYYY(e.expense_date)}{e.notes ? ` · ${e.notes}` : ""}
                 </div>
               </div>
               <div className="flex items-center gap-3">

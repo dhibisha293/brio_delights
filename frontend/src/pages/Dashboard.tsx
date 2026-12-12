@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Order, Offer, Ingredient, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers, listIngredients } from "../api";
+import { Order, Offer, Ingredient, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers, listIngredients, formatDateDDMMYYYY } from "../api";
 import { lookupMenuCost, lookupMenuPrice } from "../menuPrices";
 import {
   AwningHero,
@@ -94,7 +94,9 @@ export default function Dashboard() {
     return acc + order.price;
   }, 0);
 
-  const pendingOrdersList = filteredOrders.filter((o) => o.status === "Pending");
+  const pendingOrdersList = filteredOrders
+    .filter((o) => o.status === "Order Confirmed" || o.status === "Pending")
+    .sort((a, b) => (a.delivery_date || "9999").localeCompare(b.delivery_date || "9999"));
   const pendingCount = pendingOrdersList.length;
   const completedCount = filteredOrders.filter((o) => o.status === "Completed").length;
   const totalOrders = filteredOrders.length;
@@ -151,10 +153,10 @@ export default function Dashboard() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "var(--ink)" }}>
-                  Pending Orders ({pendingOrdersList.length})
+                  Orders to Make ({pendingOrdersList.length})
                 </h2>
                 <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--muted)" }}>
-                  Priority queue — orders waiting to be completed
+                  Confirmed &amp; pending orders — sorted by delivery date
                 </p>
               </div>
               <a href="/orders" style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--hero)", textDecoration: "none" }}>
@@ -180,7 +182,7 @@ export default function Dashboard() {
                     </div>
                     <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
                       {o.flavour ? `${o.flavour} · ` : ""}{o.quantity}
-                      {o.delivery_date ? ` · Due ${o.delivery_date}` : ""}
+                      {o.delivery_date ? ` · Due ${formatDateDDMMYYYY(o.delivery_date)}` : ""}
                     </div>
                   </div>
                   <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "var(--hero)" }}>
