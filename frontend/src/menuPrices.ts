@@ -173,18 +173,6 @@ export function lookupMenuCost(
   }
 
   if (pt === "plum cake" || pn.includes("plum cake")) {
-    return Math.round(300 * parseKgMultiplier(q));
-  }
-
-  if (pt === "piece cake" || pn === "piece cake") {
-    return null;
-  }
-
-  if (pt === "plum cake" || pn.includes("plum cake")) {
-    return Math.round(300 * parseKgMultiplier(q));
-  }
-
-  if (pt === "plum cake" || pn.includes("plum cake")) {
     return Math.round(125 * parseKgMultiplier(q));
   }
 
