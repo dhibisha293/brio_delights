@@ -102,8 +102,8 @@ export default function Orders() {
     order_date: new Date().toISOString().split("T")[0],
     delivery_date: "",
     delivery_time: "",
-    status: "Completed",
-    payment_status: "Paid",
+    status: "",
+    payment_status: "",
     advance_amount: "",
     shop_name: "",
     offer_id: "",
@@ -181,8 +181,8 @@ export default function Orders() {
         order_date: new Date().toISOString().split("T")[0],
         delivery_date: "",
         delivery_time: "",
-        status: "Completed",
-        payment_status: "Paid",
+        status: "",
+        payment_status: "",
         advance_amount: "",
         shop_name: "",
         offer_id: "",
@@ -989,21 +989,14 @@ export default function Orders() {
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Order Status</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1">Order Status *</label>
                       <select
+                        required
                         value={formData.status}
-                        onChange={(e) => {
-                          const nextStatus = e.target.value;
-                          const nextPayment =
-                            nextStatus === "Order Confirmed"
-                              ? "Paid"
-                              : nextStatus === "Cancelled" || nextStatus === "Pending"
-                                ? "Not Paid"
-                                : formData.payment_status;
-                          setFormData({ ...formData, status: nextStatus, payment_status: nextPayment });
-                        }}
+                        onChange={(e) => setFormData({ ...formData, status: e.target.value })}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                       >
+                        <option value="">Select status...</option>
                         <option value="Order Confirmed">Order Confirmed</option>
                         <option value="Completed">Completed</option>
                         <option value="Delivered">Delivered</option>
@@ -1011,12 +1004,14 @@ export default function Orders() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Payment Status</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1">Payment Status *</label>
                       <select
+                        required
                         value={formData.payment_status}
                         onChange={(e) => setFormData({ ...formData, payment_status: e.target.value })}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                       >
+                        <option value="">Select payment status...</option>
                         <option value="Not Paid">Not Paid</option>
                         <option value="Partially Paid">Partially Paid</option>
                         <option value="Paid">Paid</option>
