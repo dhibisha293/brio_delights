@@ -26,6 +26,11 @@ export default function DashboardIcons() {
         <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
         <path d="M2.5 10h19M6.5 15h4" />
       </symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24">
+        <line x1="19" y1="5" x2="5" y2="19" />
+        <circle cx="6.5" cy="6.5" r="2.5" />
+        <circle cx="17.5" cy="17.5" r="2.5" />
+      </symbol>
       <symbol id="i-plus" viewBox="0 0 24 24">
         <path d="M12 5v14M5 12h14" />
       </symbol>
