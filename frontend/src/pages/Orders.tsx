@@ -237,6 +237,12 @@ export default function Orders() {
             `Your order (${payload.product_name} · ${payload.quantity}) has been *Delivered* and payment (*₹${payload.price.toLocaleString("en-IN")}*) is complete.`,
             `We hope you love every bite and look forward to serving you again!`,
           ];
+        } else if (payload.status === "Order Confirmed") {
+          msgLines = [
+            `Hello ${payload.customer_name}! ✅`,
+            `Your *Brio Delights* order (${payload.product_name} · ${payload.quantity}) is *Order Confirmed*!`,
+            `We are preparing your order${payload.delivery_date ? ` for ${payload.delivery_date}` : ""}. Thank you for choosing Brio Delights! 🎂`,
+          ];
         } else if (payload.status === "Completed") {
           msgLines = [
             `Hello ${payload.customer_name}! ✨`,
@@ -366,8 +372,9 @@ export default function Orders() {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case "Pending":   return "bg-amber-100 text-amber-800";
-      case "Completed": return "bg-rose-100 text-rose-700";
+      case "Pending":         return "bg-amber-100 text-amber-800";
+      case "Order Confirmed": return "bg-sky-100 text-sky-800";
+      case "Completed":       return "bg-rose-100 text-rose-700";
       case "Delivered": return "bg-emerald-100 text-emerald-800";
       default:          return "bg-gray-100 text-gray-600";
     }
@@ -457,7 +464,7 @@ export default function Orders() {
               className="w-full rounded-xl border border-lav-200 bg-white py-2.5 pl-4 pr-10 text-sm focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 sm:w-auto"
             >
               <option value="All">All Statuses</option>
-              <option value="Pending">Pending</option>
+              <option value="Order Confirmed">Order Confirmed</option>
               <option value="Completed">Completed</option>
               <option value="Delivered">Delivered</option>
             </select>
@@ -985,12 +992,22 @@ export default function Orders() {
                       <label className="block text-sm font-medium text-lav-700 mb-1">Order Status</label>
                       <select
                         value={formData.status}
-                        onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                        onChange={(e) => {
+                          const nextStatus = e.target.value;
+                          const nextPayment =
+                            nextStatus === "Order Confirmed"
+                              ? "Paid"
+                              : nextStatus === "Cancelled" || nextStatus === "Pending"
+                                ? "Not Paid"
+                                : formData.payment_status;
+                          setFormData({ ...formData, status: nextStatus, payment_status: nextPayment });
+                        }}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                       >
-                        <option value="Pending">Pending</option>
+                        <option value="Order Confirmed">Order Confirmed</option>
                         <option value="Completed">Completed</option>
                         <option value="Delivered">Delivered</option>
+                        <option value="Cancelled">Cancelled</option>
                       </select>
                     </div>
                     <div>
