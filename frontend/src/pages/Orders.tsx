@@ -767,9 +767,11 @@ export default function Orders() {
                                 ? "Piece Cake"
                                 : nextType === "Bento Cake"
                                   ? "Bento Cake"
-                                  : nextType === "Brownie"
-                                    ? "Brownie Piece"
-                                    : formData.product_name;
+                                  : nextType === "Plum Cake"
+                                    ? "Plum Cake"
+                                    : nextType === "Brownie"
+                                      ? "Brownie Piece"
+                                      : formData.product_name;
                           setFormData(applyMenuPrice({ ...formData, product_type: nextType, product_name: nextProductName, flavour: nextFlavour, quantity: nextQty }));
                         }}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
@@ -777,6 +779,7 @@ export default function Orders() {
                         <option value="Cake">Cake</option>
                         <option value="Piece Cake">Piece Cake</option>
                         <option value="Bento Cake">Bento Cake</option>
+                        <option value="Plum Cake">Plum Cake</option>
                         <option value="Brownie">Brownie</option>
                         <option value="Cupcake">Cupcake</option>
                         <option value="Cookie">Cookie</option>
