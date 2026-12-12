@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { Order, Offer, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers } from "../api";
-import { lookupMenuCost } from "../menuPrices";
+import { lookupMenuCost, lookupMenuPrice } from "../menuPrices";
 import {
   AwningHero,
   StatsStrip,
@@ -10,7 +11,19 @@ import {
 } from "../components/dashboard";
 
 export type ProfitPeriod = "today" | "month" | "overall";
-export type ChannelFilter = "all" | "direct" | "shop" | "offers";
+export type ChannelFilter = "all" | "direct" | "shop" | "offers" | "donated";
+
+function getDonatedAmount(order: Order): number {
+  if (order.shop_name || order.offer_id || order.offer_name) return 0;
+  const std = lookupMenuPrice(
+    order.product_type,
+    order.product_name,
+    order.flavour || "",
+    order.quantity
+  );
+  if (std !== null && order.price < std) return std - order.price;
+  return 0;
+}
 
 function getLocalDateKey(d: Date): string {
   const y = d.getFullYear();
@@ -20,12 +33,14 @@ function getLocalDateKey(d: Date): string {
 }
 
 export default function Dashboard() {
+  const navigate = useNavigate();
   const [orders, setOrders] = useState<Order[]>([]);
   const [pantryItems, setPantryItems] = useState<PantryItem[]>([]);
   const [expenseItems, setExpenseItems] = useState<Expense[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [profitPeriod, setProfitPeriod] = useState<ProfitPeriod>("month");
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all");
+  const [showDonatedDetails, setShowDonatedDetails] = useState(false);
   useEffect(() => {
     Promise.all([
       listOrders().catch((err) => {
@@ -65,6 +80,7 @@ export default function Dashboard() {
     if (channelFilter === "direct") return !order.shop_name;
     if (channelFilter === "shop") return Boolean(order.shop_name);
     if (channelFilter === "offers") return Boolean(order.offer_id || order.offer_name);
+    if (channelFilter === "donated") return getDonatedAmount(order) > 0;
     return true;
   });
 
@@ -73,7 +89,8 @@ export default function Dashboard() {
     return acc + order.price;
   }, 0);
 
-  const pendingCount = filteredOrders.filter((o) => o.status === "Pending").length;
+  const pendingOrdersList = filteredOrders.filter((o) => o.status === "Pending");
+  const pendingCount = pendingOrdersList.length;
   const completedCount = filteredOrders.filter((o) => o.status === "Completed").length;
   const totalOrders = filteredOrders.length;
 
@@ -123,6 +140,128 @@ export default function Dashboard() {
             onChannelFilterChange={setChannelFilter}
           />
         </section>
+
+        {pendingOrdersList.length > 0 && (
+          <div className="card" style={{ padding: "18px 20px", marginBottom: "18px", borderLeft: "4px solid var(--rose)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "var(--ink)" }}>
+                  Pending Orders ({pendingOrdersList.length})
+                </h2>
+                <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--muted)" }}>
+                  Priority queue — orders waiting to be completed
+                </p>
+              </div>
+              <a href="/orders" style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--hero)", textDecoration: "none" }}>
+                View all →
+              </a>
+            </div>
+            <div style={{ display: "grid", gap: "8px" }}>
+              {pendingOrdersList.slice(0, 5).map((o) => (
+                <div
+                  key={o.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: "10px 12px",
+                    borderRadius: "12px",
+                    background: "var(--blush)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "var(--ink)" }}>
+                      {o.customer_name} · {o.product_name}
+                    </div>
+                    <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+                      {o.flavour ? `${o.flavour} · ` : ""}{o.quantity}
+                      {o.delivery_date ? ` · Due ${o.delivery_date}` : ""}
+                    </div>
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "var(--hero)" }}>
+                    ₹{o.price.toLocaleString("en-IN")}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(() => {
+          const periodOrders = orders.filter((o) => matchesPeriod(o.order_date || o.created_at));
+          const donatedOrders = periodOrders.filter((o) => getDonatedAmount(o) > 0);
+          const totalDonated = donatedOrders.reduce((acc, o) => acc + getDonatedAmount(o), 0);
+          if (totalDonated <= 0) return null;
+          return (
+            <div
+              className="card"
+              onClick={() => setShowDonatedDetails((v) => !v)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") setShowDonatedDetails((v) => !v);
+              }}
+              style={{ padding: "16px 20px", marginBottom: "18px", borderLeft: "4px solid var(--peach)", cursor: "pointer" }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "var(--ink)" }}>
+                    Donated / Reduced for Others
+                  </h2>
+                  <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--muted)" }}>
+                    {donatedOrders.length} family &amp; friends order{donatedOrders.length === 1 ? "" : "s"} · {showDonatedDetails ? "Click to hide" : "Click to see who"}
+                  </p>
+                </div>
+                <div style={{ fontFamily: "var(--serif)", fontSize: "1.5rem", fontWeight: 700, color: "var(--hero)" }}>
+                  ₹{totalDonated.toLocaleString("en-IN")}
+                </div>
+              </div>
+              {showDonatedDetails && (
+                <div style={{ display: "grid", gap: "8px", marginTop: "12px", paddingTop: "12px", borderTop: "1px solid var(--line)" }}>
+                  {donatedOrders.map((o) => {
+                    const donated = getDonatedAmount(o);
+                    const standard = o.price + donated;
+                    return (
+                      <div
+                        key={o.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/orders?orderId=${o.id}`);
+                        }}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          padding: "8px 12px",
+                          borderRadius: "10px",
+                          background: "var(--blush)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--ink)" }}>
+                            {o.customer_name} · {o.product_name}
+                          </div>
+                          <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+                            {o.flavour ? `${o.flavour} · ` : ""}{o.quantity}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                          <div style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--ink)" }}>
+                            ₹{standard.toLocaleString("en-IN")} / ₹{o.price.toLocaleString("en-IN")}
+                          </div>
+                          <div style={{ fontWeight: 700, fontSize: "0.78rem", color: "var(--hero)" }}>
+                            -₹{donated.toLocaleString("en-IN")}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         <div className="lower">
           <BestSellers orders={filteredOrders} />

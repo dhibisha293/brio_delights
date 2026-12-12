@@ -137,6 +137,10 @@ const CAKE_HALF_KG_COST: Record<string, number> = {
   raffaello: 230,
 };
 
+const BROWNIE_HALF_KG_COST: Record<string, number> = {
+  "classic brownie": 150,
+};
+
 export function lookupMenuCost(
   productType: string,
   productName: string,
@@ -152,6 +156,12 @@ export function lookupMenuCost(
     const half = CAKE_HALF_KG_COST[f];
     if (half == null) return null;
     return Math.round(half * 0.5);
+  }
+
+  if (pt === "brownie" || pn.includes("brownie")) {
+    const half = BROWNIE_HALF_KG_COST[f];
+    if (half == null) return null;
+    return Math.round(half * parseKgMultiplier(q));
   }
 
   if (pt === "cake" || pn.includes("cake")) {

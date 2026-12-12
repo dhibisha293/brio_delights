@@ -127,6 +127,20 @@ export default function Orders() {
     listOffers().then(setOffers).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const orderId = params.get("orderId");
+    if (orderId && orders.length > 0) {
+      const found = orders.find((o) => o.id === orderId);
+      if (found) {
+        setSelectedOrder(found);
+        setTimeout(() => {
+          document.getElementById(`order-${orderId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 100);
+      }
+    }
+  }, [orders]);
+
   const openForm = (order?: Order) => {
     if (order) {
       setEditingOrder(order);
@@ -182,7 +196,7 @@ export default function Orders() {
         customer_name: effectiveCustomerName,
         customer_phone: formData.customer_phone || null,
         product_type: formData.product_type,
-        product_name: formData.product_name,
+        product_name: formData.product_name.trim() || formData.offer_name || formData.product_type,
         flavour: formData.flavour || null,
         quantity: formData.quantity,
         price: parseFloat(formData.price),
@@ -216,7 +230,7 @@ export default function Orders() {
           const itemPayload = {
             ...payload,
             product_type: item.product_type,
-            product_name: item.product_name,
+            product_name: item.product_name.trim() || formData.offer_name || item.product_type,
             flavour: item.flavour || null,
             quantity: item.quantity,
             price: parseFloat(item.price),
@@ -280,11 +294,8 @@ export default function Orders() {
   const getStatusColor = (status: string) => {
     switch (status) {
       case "Pending":   return "bg-amber-100 text-amber-800";
-      case "Confirmed": return "bg-sky-100 text-sky-800";
-      case "Preparing": return "bg-orange-100 text-orange-800";
-      case "Ready":     return "bg-emerald-100 text-emerald-800";
       case "Completed": return "bg-rose-100 text-rose-700";
-      case "Cancelled": return "bg-gray-100 text-gray-600";
+      case "Delivered": return "bg-emerald-100 text-emerald-800";
       default:          return "bg-gray-100 text-gray-600";
     }
   };
@@ -374,11 +385,8 @@ export default function Orders() {
             >
               <option value="All">All Statuses</option>
               <option value="Pending">Pending</option>
-              <option value="Confirmed">Confirmed</option>
-              <option value="Preparing">Preparing</option>
-              <option value="Ready">Ready</option>
               <option value="Completed">Completed</option>
-              <option value="Cancelled">Cancelled</option>
+              <option value="Delivered">Delivered</option>
             </select>
           </div>
         </div>
@@ -407,7 +415,7 @@ export default function Orders() {
                       <p className="truncate font-semibold text-lav-900">{order.customer_name}</p>
                       <p className="mt-1 truncate text-sm text-lav-700">{order.product_name}</p>
                       <p className="mt-0.5 text-xs text-lav-500">
-                        {order.product_type}{order.flavour ? ` · ${order.flavour}` : ""}
+                        {order.product_type}{order.flavour ? ` · ${order.flavour}` : ""}{order.offer_name ? ` · Offer: ${order.offer_name}` : ""}
                       </p>
                     </div>
                     <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${getStatusColor(order.status)}`}>
@@ -472,7 +480,9 @@ export default function Orders() {
                       <td className="px-6 py-4">
                         <div className="font-medium text-lav-900">{order.product_name}</div>
                         {order.flavour && <div className="text-xs text-lav-500">{order.flavour}</div>}
-                        <div className="text-xs text-lav-400">{order.product_type}</div>
+                        <div className="text-xs text-lav-400">
+                          {order.product_type}{order.offer_name ? ` · Offer: ${order.offer_name}` : ""}
+                        </div>
                       </td>
                       <td className="px-6 py-4">{order.quantity}</td>
                       <td className="whitespace-nowrap px-6 py-4 font-medium text-lav-900">
@@ -565,6 +575,60 @@ export default function Orders() {
                 <div>
                   <h3 className="text-lg font-medium text-lav-900 mb-4">Product Details</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="sm:col-span-2">
+                      <label className="block text-sm font-medium text-lav-700 mb-1">Offer / Combo Box</label>
+                      <select
+                        value={formData.offer_id}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          const offer = offers.find((o) => o.id === id);
+                          if (!offer) {
+                            setFormData({ ...formData, offer_id: "", offer_name: "" });
+                            return;
+                          }
+                          if (offer.offer_type === "combo") {
+                            setMakingExpense(String(offer.combo_cost));
+                            setFormData({
+                              ...formData,
+                              offer_id: offer.id,
+                              offer_name: offer.name,
+                              product_type: "Combo",
+                              product_name: offer.name,
+                              quantity: "1 Box",
+                              price: String(offer.combo_price),
+                            });
+                          } else {
+                            const currentPrice = parseFloat(formData.price) || 0;
+                            const discounted =
+                              offer.offer_type === "percent"
+                                ? Math.round(currentPrice * (1 - offer.discount_value / 100))
+                                : Math.max(0, currentPrice - offer.discount_value);
+                            setFormData({
+                              ...formData,
+                              offer_id: offer.id,
+                              offer_name: offer.name,
+                              price: currentPrice > 0 ? String(discounted) : formData.price,
+                            });
+                          }
+                        }}
+                        className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
+                      >
+                        <option value="">No offer</option>
+                        {offers.filter((o) => o.is_active).map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.name} (
+                            {o.offer_type === "percent"
+                              ? `${o.discount_value}% off`
+                              : o.offer_type === "flat"
+                                ? `₹${o.discount_value} off`
+                                : `Combo ₹${o.combo_price}`}
+                            )
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {offers.find((o) => o.id === formData.offer_id)?.offer_type !== "combo" && (
+                      <>
                     <div>
                       <label className="block text-sm font-medium text-lav-700 mb-1">Product Type *</label>
                       <select
@@ -575,7 +639,15 @@ export default function Orders() {
                           const allowed = getFlavoursForType(nextType);
                           const nextFlavour = allowed.includes(formData.flavour) ? formData.flavour : "";
                           const nextQty = nextType === "Bento Cake" ? "1/4 KG" : formData.quantity;
-                          setFormData(applyMenuPrice({ ...formData, product_type: nextType, flavour: nextFlavour, quantity: nextQty }));
+                          const nextProductName =
+                            nextType === "Cake"
+                              ? "Custom Cake"
+                              : nextType === "Bento Cake"
+                                ? "Bento Cake"
+                                : nextType === "Brownie"
+                                  ? "Brownie Piece"
+                                  : formData.product_name;
+                          setFormData(applyMenuPrice({ ...formData, product_type: nextType, product_name: nextProductName, flavour: nextFlavour, quantity: nextQty }));
                         }}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                       >
@@ -590,9 +662,8 @@ export default function Orders() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Product Name *</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1">Product Name</label>
                       <select
-                        required
                         value={formData.product_name}
                         onChange={(e) => setFormData(applyMenuPrice({ ...formData, product_name: e.target.value }))}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
@@ -647,6 +718,8 @@ export default function Orders() {
                         <option value="Other">Other</option>
                       </select>
                     </div>
+                      </>
+                    )}
                     <div>
                       <label className="block text-sm font-medium text-lav-700 mb-1">No. of Boxes / Units (Bulk)</label>
                       <input
@@ -720,58 +793,6 @@ export default function Orders() {
                           className="mt-2 w-full rounded-xl border border-lav-200 px-4 py-2 text-sm focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                         />
                       )}
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Offer / Combo Box</label>
-                      <select
-                        value={formData.offer_id}
-                        onChange={(e) => {
-                          const id = e.target.value;
-                          const offer = offers.find((o) => o.id === id);
-                          if (!offer) {
-                            setFormData({ ...formData, offer_id: "", offer_name: "" });
-                            return;
-                          }
-                          if (offer.offer_type === "combo") {
-                            setMakingExpense(String(offer.combo_cost));
-                            setFormData({
-                              ...formData,
-                              offer_id: offer.id,
-                              offer_name: offer.name,
-                              product_type: "Combo",
-                              product_name: offer.name,
-                              quantity: "1 Box",
-                              price: String(offer.combo_price),
-                            });
-                          } else {
-                            const currentPrice = parseFloat(formData.price) || 0;
-                            const discounted =
-                              offer.offer_type === "percent"
-                                ? Math.round(currentPrice * (1 - offer.discount_value / 100))
-                                : Math.max(0, currentPrice - offer.discount_value);
-                            setFormData({
-                              ...formData,
-                              offer_id: offer.id,
-                              offer_name: offer.name,
-                              price: currentPrice > 0 ? String(discounted) : formData.price,
-                            });
-                          }
-                        }}
-                        className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
-                      >
-                        <option value="">No offer</option>
-                        {offers.filter((o) => o.is_active).map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {o.name} (
-                            {o.offer_type === "percent"
-                              ? `${o.discount_value}% off`
-                              : o.offer_type === "flat"
-                                ? `₹${o.discount_value} off`
-                                : `Combo ₹${o.combo_price}`}
-                            )
-                          </option>
-                        ))}
-                      </select>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-lav-700 mb-1">Estimated Making Expense (₹)</label>
@@ -881,11 +902,8 @@ export default function Orders() {
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
                       >
                         <option value="Pending">Pending</option>
-                        <option value="Confirmed">Confirmed</option>
-                        <option value="Preparing">Preparing</option>
-                        <option value="Ready">Ready</option>
                         <option value="Completed">Completed</option>
-                        <option value="Cancelled">Cancelled</option>
+                        <option value="Delivered">Delivered</option>
                       </select>
                     </div>
                     <div>
@@ -984,7 +1002,10 @@ export default function Orders() {
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="font-semibold text-lav-900 text-lg">{selectedOrder.product_name}</p>
-                    <p className="text-lav-600 text-sm">{selectedOrder.product_type} {selectedOrder.flavour && `• ${selectedOrder.flavour}`}</p>
+                    <p className="text-lav-600 text-sm">
+                      {selectedOrder.product_type} {selectedOrder.flavour && `• ${selectedOrder.flavour}`}
+                      {selectedOrder.offer_name && ` • Offer: ${selectedOrder.offer_name}`}
+                    </p>
                   </div>
                   <div className="text-right">
                     <p className="font-semibold text-lav-900 text-lg">₹{selectedOrder.price.toFixed(2)}</p>

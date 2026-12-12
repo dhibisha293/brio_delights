@@ -94,6 +94,7 @@ export default function StatsStrip({
               { id: "direct", label: "Our Own" },
               { id: "shop", label: "Shop" },
               { id: "offers", label: "Offers" },
+              { id: "donated", label: "Donated" },
             ] as const
           ).map((opt) => {
             const active = channelFilter === opt.id;
