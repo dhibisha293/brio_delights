@@ -524,3 +524,15 @@ export function formatDateDDMMYYYY(dateStr: string | null | undefined): string {
   }
   return clean;
 }
+
+export type DashboardSummary = {
+  orders: Order[];
+  pantry: PantryItem[];
+  expenses: Expense[];
+  offers: Offer[];
+  ingredients: Ingredient[];
+};
+
+export function getDashboardSummary() {
+  return request<DashboardSummary>("/dashboard-summary");
+}

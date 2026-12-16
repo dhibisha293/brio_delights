@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Order, Offer, Ingredient, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers, listIngredients, formatDateDDMMYYYY } from "../api";
+import { Order, Offer, Ingredient, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers, listIngredients, getDashboardSummary, formatDateDDMMYYYY } from "../api";
 import { lookupMenuCost, lookupMenuPrice } from "../menuPrices";
 import {
   AwningHero,
@@ -32,41 +32,72 @@ function getLocalDateKey(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+const DASHBOARD_CACHE_KEY = "brio_dashboard_cache_v1";
+
+function readDashboardCache() {
+  try {
+    const raw = localStorage.getItem(DASHBOARD_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function Dashboard() {
   const navigate = useNavigate();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [pantryItems, setPantryItems] = useState<PantryItem[]>([]);
-  const [expenseItems, setExpenseItems] = useState<Expense[]>([]);
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [lowStockItems, setLowStockItems] = useState<Ingredient[]>([]);
+  const cached = readDashboardCache();
+  const [orders, setOrders] = useState<Order[]>(cached?.orders ?? []);
+  const [pantryItems, setPantryItems] = useState<PantryItem[]>(cached?.pantry ?? []);
+  const [expenseItems, setExpenseItems] = useState<Expense[]>(cached?.expenses ?? []);
+  const [offers, setOffers] = useState<Offer[]>(cached?.offers ?? []);
+  const [lowStockItems, setLowStockItems] = useState<Ingredient[]>(
+    (cached?.ingredients ?? []).filter((ing: Ingredient) => ing.current_stock <= ing.minimum_stock)
+  );
   const [profitPeriod, setProfitPeriod] = useState<ProfitPeriod>("month");
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all");
   const [showDonatedDetails, setShowDonatedDetails] = useState(false);
+
   useEffect(() => {
-    Promise.all([
-      listOrders().catch((err) => {
-        console.error("Failed to load orders", err);
-        return [] as Order[];
-      }),
-      listPantry().catch((err) => {
-        console.error("Failed to load pantry", err);
-        return [] as PantryItem[];
-      }),
-      listExpenses().catch((err) => {
-        console.error("Failed to load expenses", err);
-        return [] as Expense[];
-      }),
-      listOffers().catch(() => [] as Offer[]),
-      listIngredients().catch(() => [] as Ingredient[]),
-    ]).then(([ordersData, pantryData, expensesData, offersData, ingredientsData]) => {
-      setOrders(ordersData);
-      setPantryItems(pantryData);
-      setExpenseItems(expensesData);
-      setOffers(offersData);
+    const applySummary = (data: {
+      orders: Order[];
+      pantry: PantryItem[];
+      expenses: Expense[];
+      offers: Offer[];
+      ingredients: Ingredient[];
+    }) => {
+      setOrders(data.orders);
+      setPantryItems(data.pantry);
+      setExpenseItems(data.expenses);
+      setOffers(data.offers);
       setLowStockItems(
-        ingredientsData.filter((ing) => ing.current_stock <= ing.minimum_stock)
+        data.ingredients.filter((ing) => ing.current_stock <= ing.minimum_stock)
       );
-    });
+      try {
+        localStorage.setItem(DASHBOARD_CACHE_KEY, JSON.stringify(data));
+      } catch {
+        // ignore quota errors
+      }
+    };
+
+    getDashboardSummary()
+      .then(applySummary)
+      .catch(() => {
+        Promise.all([
+          listOrders().catch(() => [] as Order[]),
+          listPantry().catch(() => [] as PantryItem[]),
+          listExpenses().catch(() => [] as Expense[]),
+          listOffers().catch(() => [] as Offer[]),
+          listIngredients().catch(() => [] as Ingredient[]),
+        ]).then(([ordersData, pantryData, expensesData, offersData, ingredientsData]) => {
+          applySummary({
+            orders: ordersData,
+            pantry: pantryData,
+            expenses: expensesData,
+            offers: offersData,
+            ingredients: ingredientsData,
+          });
+        });
+      });
   }, []);
 
   const now = new Date();

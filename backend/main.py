@@ -1680,6 +1680,32 @@ def delete_offer(offer_id: str, user_id: str = Depends(_current_user_id)):
     return {"ok": True}
 
 
+@app.get("/dashboard-summary")
+def get_dashboard_summary(user_id: str = Depends(_current_user_id)):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def safe_call(fn):
+        try:
+            return fn(user_id=user_id)
+        except Exception:
+            return []
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        f_orders = pool.submit(safe_call, list_orders)
+        f_pantry = pool.submit(safe_call, list_pantry)
+        f_expenses = pool.submit(safe_call, list_expenses)
+        f_offers = pool.submit(safe_call, list_offers)
+        f_ingredients = pool.submit(safe_call, list_ingredients)
+
+    return {
+        "orders": f_orders.result(),
+        "pantry": f_pantry.result(),
+        "expenses": f_expenses.result(),
+        "offers": f_offers.result(),
+        "ingredients": f_ingredients.result(),
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", "8000"))
