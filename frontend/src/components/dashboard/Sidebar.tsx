@@ -3,24 +3,37 @@ import { useAuth } from "../../AuthContext";
 
 export default function Sidebar() {
   const { user } = useAuth();
-  const bakeryName = user?.bakery_name || "Bakery manager";
+  let stored: { bakery_name?: string; logo_url?: string } = {};
+  try {
+    stored = JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}");
+  } catch {
+    stored = {};
+  }
+  const bakeryName = stored.bakery_name || user?.bakery_name || "Brio Delights";
+  const logoUrl = stored.logo_url;
 
   const navLinks = [
     { to: "/dashboard", label: "Dashboard", icon: "#i-home" },
-    { to: "/pantry",    label: "Pantry",    icon: "#i-box" },
-    { to: "/recipes",   label: "Recipes",   icon: "#i-book" },
+    { to: "/pantry", label: "Pantry", icon: "#i-box" },
+    { to: "/recipes", label: "Recipes", icon: "#i-book" },
     { to: "/customers", label: "Customers", icon: "#i-users" },
-    { to: "/orders",    label: "Orders",    icon: "#i-cart" },
-    { to: "/expenses",  label: "Expenses",  icon: "#i-card" },
-    { to: "/offers",    label: "Offers",    icon: "#i-tag" },
+    { to: "/orders", label: "Orders", icon: "#i-cart" },
+    { to: "/expenses", label: "Expenses", icon: "#i-card" },
+    { to: "/offers", label: "Offers", icon: "#i-tag" },
   ];
 
   return (
     <aside className="rail">
       <div className="brand">
-        <div className="brand-mark" aria-hidden="true">🧁</div>
+        <div className="brand-mark" aria-hidden="true">
+          {logoUrl ? (
+            <img src={logoUrl} alt={bakeryName} style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} />
+          ) : (
+            "🧁"
+          )}
+        </div>
         <div>
-          <div className="brand-name">Brio Delights</div>
+          <div className="brand-name">{bakeryName}</div>
           <div className="brand-sub">{bakeryName}</div>
         </div>
       </div>

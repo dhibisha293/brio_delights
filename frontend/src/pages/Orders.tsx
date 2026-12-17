@@ -261,37 +261,43 @@ export default function Orders() {
             }).catch(() => {});
           }
         }
+        const activeBakery = (() => {
+          try {
+            return JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}").bakery_name || "Brio Delights";
+          } catch {
+            return "Brio Delights";
+          }
+        })();
         const adv = payload.advance_amount ?? 0;
         const bal = Math.max(0, payload.price - adv);
         let msgLines: (string | null)[];
         if (payload.status === "Delivered" && payload.payment_status !== "Paid") {
           msgLines = [
-            `Thank you for ordering from *Brio Delights*, ${payload.customer_name}!`,
+            `Thank you for ordering from *${activeBakery}*, ${payload.customer_name}!`,
             `Your order (${payload.product_name} · ${payload.quantity}) has been *Delivered*.`,
             `Your payment is still pending — please pay the balance of *₹${bal.toLocaleString("en-IN")}* at your convenience. Thank you!`,
           ];
         } else if (payload.status === "Delivered" && payload.payment_status === "Paid") {
           msgLines = [
-            `Thank you so much for ordering from *Brio Delights*, ${payload.customer_name}! 🎂`,
+            `Thank you so much for ordering from *${activeBakery}*, ${payload.customer_name}! 🎂`,
             `Your order (${payload.product_name} · ${payload.quantity}) has been *Delivered* and payment (*₹${payload.price.toLocaleString("en-IN")}*) is complete.`,
             `We hope you love every bite and look forward to serving you again!`,
           ];
         } else if (payload.status === "Order Confirmed") {
           msgLines = [
             `Hello ${payload.customer_name}! ✅`,
-            `Your *Brio Delights* order (${payload.product_name} · ${payload.quantity}) is *Order Confirmed*!`,
-            `We are preparing your order${payload.delivery_date ? ` for ${payload.delivery_date}` : ""}. Thank you for choosing Brio Delights! 🎂`,
+            `Your order (${payload.product_name} · ${payload.quantity}) is *Order Confirmed* in *${activeBakery}*.`,
+            `Thank you for your order! ${payload.delivery_date ? `Your order will be completed on *${formatDateDDMMYYYY(payload.delivery_date)}*.` : "Your order will be completed as soon as possible."}`,
           ];
         } else if (payload.status === "Completed") {
           msgLines = [
             `Hello ${payload.customer_name}! ✨`,
-            `Your *Brio Delights* order (${payload.product_name} · ${payload.quantity}) is *Completed* and ready!`,
-            `Please come and pick up your order at your convenience. ${payload.payment_status !== "Paid" ? `Balance due: *₹${bal.toLocaleString("en-IN")}*.` : `Payment: Paid.`}`,
-            `We can't wait for you to enjoy it! 🎂`,
+            `Your order (${payload.product_name} · ${payload.quantity}) is *Completed* at *${activeBakery}*!`,
+            `Please come and pick up your order. Thank you! ${payload.payment_status !== "Paid" ? `Balance due: *₹${bal.toLocaleString("en-IN")}*.` : ""} 🎂`,
           ];
         } else {
           msgLines = [
-            `*Brio Delights — Order Update*`,
+            `*${activeBakery} — Order Update*`,
             `Customer: ${payload.customer_name}`,
             `Item: ${payload.product_name} (${payload.quantity})`,
             `Total: ₹${payload.price.toLocaleString("en-IN")}`,
@@ -338,23 +344,32 @@ export default function Orders() {
         setQueuedItems([]);
 
         {
+          const activeBakery = (() => {
+            try {
+              return JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}").bakery_name || "Brio Delights";
+            } catch {
+              return "Brio Delights";
+            }
+          })();
           const adv = payload.advance_amount ?? 0;
           const totalSum = itemsToSave.reduce((acc, it) => acc + (parseFloat(it.price) || 0), 0);
           const bal = Math.max(0, totalSum - adv);
-          const itemNames = itemsToSave.map((it) => `${it.product_name || payload.product_name} (${it.quantity})`).join(", ");
+          const itemNames = itemsToSave
+            .map((it) => `${it.product_name || payload.product_name}${it.flavour ? ` - ${it.flavour}` : ""} (${it.quantity})`)
+            .join(", ");
           const deliveryStr = payload.delivery_date
-            ? `${payload.delivery_date}${formData.delivery_time ? ` at ${formData.delivery_time}` : ""}`
+            ? `${formatDateDDMMYYYY(payload.delivery_date)}${formData.delivery_time ? ` at ${formData.delivery_time}` : ""}`
             : null;
           const lines = [
-            `*Brio Delights — Order Confirmation*`,
-            `Customer: ${payload.customer_name}`,
+            `Hello ${payload.customer_name}! ✅`,
+            `Your order is *${payload.status}* in *${activeBakery}*.`,
             `Items: ${itemNames}`,
             `Order Date: ${formatDateDDMMYYYY(payload.order_date)}`,
-            deliveryStr ? `Delivery: ${formatDateDDMMYYYY(payload.delivery_date)}${formData.delivery_time ? ` at ${formData.delivery_time}` : ""}` : null,
+            deliveryStr ? `Delivery: ${deliveryStr}` : null,
             `Total: ₹${totalSum.toLocaleString("en-IN")}`,
             adv > 0 ? `Advance Paid: ₹${adv.toLocaleString("en-IN")}` : `Advance: Not Paid`,
             payload.payment_status !== "Paid" ? `Balance Due: ₹${bal.toLocaleString("en-IN")}` : `Payment: Paid`,
-            `Status: ${payload.status}`,
+            `Thank you for your order! ${payload.delivery_date ? `Your order will be completed on *${formatDateDDMMYYYY(payload.delivery_date)}*.` : "Your order will be completed as soon as possible."}`,
           ].filter(Boolean).join("\n");
           dispatchOrderMessage(lines, payload.customer_phone);
         }

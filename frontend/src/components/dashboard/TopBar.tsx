@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../AuthContext";
 import ThemeToggle from "./ThemeToggle";
 
@@ -6,9 +7,17 @@ interface TopBarProps {
 }
 
 export default function TopBar({ title = "Dashboard" }: TopBarProps) {
+  const navigate = useNavigate();
   const { user } = useAuth();
-  const displayName = user?.display_name || "Admin";
-  const bakeryName = user?.bakery_name || "Brio Delights";
+  let stored: { display_name?: string; bakery_name?: string; is_admin?: boolean } = {};
+  try {
+    stored = JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}");
+  } catch {
+    stored = {};
+  }
+  const displayName = stored.display_name || user?.display_name || "Admin";
+  const bakeryName = stored.bakery_name || user?.bakery_name || "Brio Delights";
+  const isAdmin = Boolean(stored.is_admin || localStorage.getItem("brio_token") === "brio-admin-session");
   const initial = displayName.charAt(0).toUpperCase();
 
   const today = new Date().toLocaleDateString("en-IN", {
@@ -25,6 +34,24 @@ export default function TopBar({ title = "Dashboard" }: TopBarProps) {
         <time id="today">{today}</time>
       </div>
       <div className="top-right">
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => navigate("/admin")}
+            style={{
+              border: "1px solid var(--line)",
+              background: "var(--card)",
+              color: "var(--hero)",
+              borderRadius: "999px",
+              padding: "6px 12px",
+              fontSize: "12px",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            Switch
+          </button>
+        )}
         <ThemeToggle />
         <div className="me">
           <div className="me-avatar" aria-hidden="true">

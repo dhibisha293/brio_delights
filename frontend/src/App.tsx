@@ -11,6 +11,8 @@ const Orders = lazy(() => import("./pages/Orders"));
 const Expenses = lazy(() => import("./pages/Expenses"));
 const Offers = lazy(() => import("./pages/Offers"));
 const Settings = lazy(() => import("./pages/Settings"));
+const Login = lazy(() => import("./pages/Login"));
+const Admin = lazy(() => import("./pages/Admin"));
 
 export default function App() {
   const { ready } = useAuth();
@@ -23,6 +25,8 @@ export default function App() {
     );
   }
 
+  const hasToken = Boolean(localStorage.getItem("brio_token"));
+
   return (
     <Suspense
       fallback={
@@ -33,10 +37,11 @@ export default function App() {
     >
       <Routes>
         {/* Public Routes */}
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/" element={<Navigate to={hasToken ? "/dashboard" : "/login"} replace />} />
 
         {/* Authenticated Routes wrapped in Layout */}
-        <Route element={<Layout />}>
+        <Route element={hasToken ? <Layout /> : <Navigate to="/login" replace />}>
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/pantry" element={<Pantry />} />
           <Route path="/recipes" element={<Recipes />} />
@@ -44,6 +49,7 @@ export default function App() {
           <Route path="/orders" element={<Orders />} />
           <Route path="/expenses" element={<Expenses />} />
           <Route path="/offers" element={<Offers />} />
+          <Route path="/admin" element={<Admin />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/home" element={<Navigate to="/dashboard" replace />} />
         </Route>

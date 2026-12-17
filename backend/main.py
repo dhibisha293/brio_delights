@@ -1,7 +1,7 @@
 import logging
 import os
 from datetime import date, datetime, timezone
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 from dotenv import load_dotenv
@@ -184,8 +184,25 @@ def _auth_error(message: str, code: int = status.HTTP_400_BAD_REQUEST) -> HTTPEx
 
 
 
-def _current_user_id() -> str:
-    return "a05f8c54-de06-45b1-bb9d-3230254c0d3a"
+DEFAULT_USER_ID = "a05f8c54-de06-45b1-bb9d-3230254c0d3a"
+
+def _current_user_id(
+    authorization: Optional[str] = Header(default=None),
+    x_bakery_id: Optional[str] = Header(default=None),
+) -> str:
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        if token == "brio-admin-session":
+            return x_bakery_id.strip() if x_bakery_id and x_bakery_id.strip() else DEFAULT_USER_ID
+        if token:
+            try:
+                sb = get_supabase()
+                res = sb.auth.get_user(token)
+                if res and res.user and res.user.id:
+                    return res.user.id
+            except Exception:
+                raise _auth_error("Invalid or expired session. Please log in again.", 401)
+    return DEFAULT_USER_ID
 
 
 def _missing_table_error(exc: Exception, table: str) -> HTTPException:
@@ -1704,6 +1721,182 @@ def get_dashboard_summary(user_id: str = Depends(_current_user_id)):
         "offers": f_offers.result(),
         "ingredients": f_ingredients.result(),
     }
+
+
+class LoginIn(BaseModel):
+    email: str = Field(min_length=1)
+    password: str = Field(min_length=4)
+
+class BakeryCreateIn(BaseModel):
+    email: str = Field(min_length=1)
+    password: str = Field(min_length=4)
+    display_name: str = Field(min_length=1, max_length=100)
+    bakery_name: str = Field(min_length=1, max_length=120)
+    logo_url: Optional[str] = None
+    is_admin: bool = False
+    menu_overrides: Dict[str, Any] = Field(default_factory=dict)
+
+class BakeryUpdateIn(BaseModel):
+    display_name: str = Field(min_length=1, max_length=100)
+    bakery_name: str = Field(min_length=1, max_length=120)
+    logo_url: Optional[str] = None
+    is_admin: bool = False
+    menu_overrides: Dict[str, Any] = Field(default_factory=dict)
+
+@app.post("/auth/login")
+def auth_login(body: LoginIn):
+    sb = get_supabase()
+    uname = body.email.strip().lower()
+    if uname == "ajith" and body.password == "1234":
+        return {
+            "access_token": "brio-admin-session",
+            "user_id": DEFAULT_USER_ID,
+            "email": "ajith",
+            "display_name": "Ajith (Admin)",
+            "bakery_name": "Brio Delights Admin",
+            "logo_url": "/logo.jpg",
+            "is_admin": True,
+            "menu_overrides": {},
+        }
+    if uname == "dhibi" and body.password == "1234":
+        prof_res = sb.table("profiles").select("*").eq("id", DEFAULT_USER_ID).maybe_single().execute()
+        prof = prof_res.data if isinstance(prof_res.data, dict) else {}
+        return {
+            "access_token": "brio-admin-session",
+            "user_id": DEFAULT_USER_ID,
+            "email": "dhibi",
+            "display_name": prof.get("display_name") or "Dhibisha",
+            "bakery_name": prof.get("bakery_name") or "Brio Delights",
+            "logo_url": prof.get("logo_url") or "/logo.jpg",
+            "is_admin": False,
+            "menu_overrides": prof.get("menu_overrides") or {},
+        }
+    try:
+        login_email = uname if "@" in uname else f"{uname}@brio.local"
+        login_pw = body.password if len(body.password) >= 6 else f"{body.password}__"
+        res = sb.auth.sign_in_with_password({"email": login_email, "password": login_pw})
+        if not res or not res.session or not res.user:
+            raise _auth_error("Invalid email or password.", 401)
+        uid = res.user.id
+        prof_res = sb.table("profiles").select("*").eq("id", uid).maybe_single().execute()
+        prof = prof_res.data if isinstance(prof_res.data, dict) else {}
+        return {
+            "access_token": res.session.access_token,
+            "user_id": uid,
+            "email": res.user.email,
+            "display_name": prof.get("display_name") or "Baker",
+            "bakery_name": prof.get("bakery_name") or "My Bakery",
+            "logo_url": prof.get("logo_url"),
+            "is_admin": bool(prof.get("is_admin", False)),
+            "menu_overrides": prof.get("menu_overrides") or {},
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _auth_error(f"Login failed: {exc}", 401)
+
+def _require_admin(authorization: Optional[str] = Header(default=None)) -> str:
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+        if token == "brio-admin-session":
+            return DEFAULT_USER_ID
+        if token:
+            sb = get_supabase()
+            res = sb.auth.get_user(token)
+            uid = res.user.id if res and res.user else None
+            if uid:
+                prof = sb.table("profiles").select("is_admin").eq("id", uid).maybe_single().execute()
+                if prof.data and prof.data.get("is_admin"):
+                    return uid
+            raise _auth_error("Admin access required.", 403)
+    return DEFAULT_USER_ID
+
+@app.get("/admin/bakeries")
+def list_bakeries(_admin_id: str = Depends(_require_admin)):
+    from concurrent.futures import ThreadPoolExecutor
+    sb = get_supabase()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_prof = pool.submit(lambda: sb.table("profiles").select("*").order("created_at", desc=True).execute().data or [])
+        f_ord = pool.submit(lambda: sb.table("orders").select("user_id,price,status,payment_status").execute().data or [])
+        f_exp = pool.submit(lambda: sb.table("expenses").select("user_id,amount").execute().data or [])
+    bakeries = f_prof.result()
+    orders_all = f_ord.result()
+    expenses_all = f_exp.result()
+
+    for b in bakeries:
+        uid = b.get("id")
+        b_orders = [o for o in orders_all if o.get("user_id") == uid]
+        b_exps = [e for e in expenses_all if e.get("user_id") == uid]
+        sales = sum(
+            float(o.get("price") or 0)
+            for o in b_orders
+            if not (o.get("status") == "Pending" and o.get("payment_status") == "Not Paid")
+        )
+        exps = sum(float(e.get("amount") or 0) for e in b_exps)
+        b["orders_count"] = len(b_orders)
+        b["total_sales"] = sales
+        b["total_expenses"] = exps
+        b["profit"] = max(0.0, sales - exps)
+    return bakeries
+
+@app.post("/admin/bakeries")
+def create_bakery(body: BakeryCreateIn, _admin_id: str = Depends(_require_admin)):
+    sb = get_supabase()
+    try:
+        raw_email = body.email.strip().lower()
+        auth_email = raw_email if "@" in raw_email else f"{raw_email}@brio.local"
+        auth_pw = body.password if len(body.password) >= 6 else f"{body.password}__"
+        created = sb.auth.admin.create_user({
+            "email": auth_email,
+            "password": auth_pw,
+            "email_confirm": True,
+        })
+        if not created or not created.user:
+            raise _auth_error("Could not create user account.")
+        uid = created.user.id
+        profile_row = {
+            "id": uid,
+            "display_name": body.display_name.strip(),
+            "bakery_name": body.bakery_name.strip(),
+            "logo_url": body.logo_url,
+            "is_admin": body.is_admin,
+            "menu_overrides": body.menu_overrides,
+        }
+        sb.table("profiles").upsert(profile_row).execute()
+        return profile_row
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _auth_error(f"Failed to create bakery: {exc}")
+
+@app.put("/admin/bakeries/{target_user_id}")
+def update_bakery(target_user_id: str, body: BakeryUpdateIn, _admin_id: str = Depends(_require_admin)):
+    sb = get_supabase()
+    try:
+        payload = {
+            "display_name": body.display_name.strip(),
+            "bakery_name": body.bakery_name.strip(),
+            "logo_url": body.logo_url,
+            "is_admin": body.is_admin,
+            "menu_overrides": body.menu_overrides,
+            "updated_at": "now()",
+        }
+        res = sb.table("profiles").update(payload).eq("id", target_user_id).execute()
+        return (res.data or [payload])[0]
+    except Exception as exc:
+        raise _auth_error(f"Failed to update bakery: {exc}")
+
+@app.delete("/admin/bakeries/{target_user_id}")
+def delete_bakery(target_user_id: str, _admin_id: str = Depends(_require_admin)):
+    if target_user_id == "a05f8c54-de06-45b1-bb9d-3230254c0d3a":
+        raise _auth_error("Cannot delete the primary Brio Delights account.", 400)
+    sb = get_supabase()
+    try:
+        sb.table("profiles").delete().eq("id", target_user_id).execute()
+        sb.auth.admin.delete_user(target_user_id)
+        return {"ok": True}
+    except Exception as exc:
+        raise _auth_error(f"Failed to delete bakery: {exc}")
 
 
 if __name__ == "__main__":

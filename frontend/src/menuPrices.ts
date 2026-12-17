@@ -77,6 +77,15 @@ function parseKgMultiplier(q: string): number {
   return 1;
 }
 
+function getMenuOverrides(): { cake_prices?: Record<string, number>; cake_costs?: Record<string, number> } {
+  try {
+    const raw = localStorage.getItem("brio_menu_overrides");
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function lookupMenuPrice(
   productType: string,
   productName: string,
@@ -107,7 +116,8 @@ export function lookupMenuPrice(
   }
 
   if (pt === "cake" || pn.includes("cake")) {
-    const half = CAKE_HALF_KG[f];
+    const overrides = getMenuOverrides().cake_prices || {};
+    const half = overrides[f] ?? CAKE_HALF_KG[f];
     if (half == null) return null;
     return Math.round(half * parseKgMultiplier(q));
   }
@@ -147,6 +157,15 @@ const CAKE_HALF_KG_COST: Record<string, number> = {
 
 const BROWNIE_HALF_KG_COST: Record<string, number> = {
   "classic brownie": 150,
+  "triple chocolate brownie": 150,
+  "nuts brownie": 150,
+  blondie: 150,
+  "blondie with milk chocolate": 150,
+  "pista brownie": 150,
+  "rosemilk brownie": 150,
+  "assorted brownie with triple chocolate frosting": 150,
+  brookie: 150,
+  browndie: 150,
 };
 
 export function lookupMenuCost(
@@ -181,7 +200,8 @@ export function lookupMenuCost(
   }
 
   if (pt === "cake" || pn.includes("cake")) {
-    const half = CAKE_HALF_KG_COST[f];
+    const overrides = getMenuOverrides().cake_costs || {};
+    const half = overrides[f] ?? CAKE_HALF_KG_COST[f];
     if (half == null) return null;
     return Math.round(half * parseKgMultiplier(q));
   }

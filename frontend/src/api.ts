@@ -18,6 +18,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   // 45s timeout to comfortably allow free hosting (e.g. Render) spin-up on cold starts
   const timer = window.setTimeout(() => controller.abort(), 45000);
   const token = localStorage.getItem("brio_token");
+  const adminBakeryId = localStorage.getItem("brio_admin_bakery_id");
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   let response: Response;
   try {
@@ -27,6 +28,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       headers: {
         "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(adminBakeryId ? { "X-Bakery-Id": adminBakeryId } : {}),
         ...(options.headers || {}),
       },
     });
@@ -535,4 +537,87 @@ export type DashboardSummary = {
 
 export function getDashboardSummary() {
   return request<DashboardSummary>("/dashboard-summary");
+}
+
+// -----------------------------------------------------------------------------
+// AUTH & ADMIN MODULE
+// -----------------------------------------------------------------------------
+
+export type AuthSession = {
+  access_token: string;
+  user_id: string;
+  email: string;
+  display_name: string;
+  bakery_name: string;
+  logo_url?: string | null;
+  is_admin: boolean;
+  menu_overrides: {
+    cake_prices?: Record<string, number>;
+    cake_costs?: Record<string, number>;
+  };
+};
+
+export type BakeryProfile = {
+  id: string;
+  display_name: string;
+  bakery_name: string;
+  logo_url?: string | null;
+  is_admin: boolean;
+  menu_overrides?: {
+    cake_prices?: Record<string, number>;
+    cake_costs?: Record<string, number>;
+  };
+  orders_count?: number;
+  total_sales?: number;
+  total_expenses?: number;
+  profit?: number;
+  created_at?: string;
+};
+
+export function loginUser(email: string, password: string) {
+  return request<AuthSession>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export function listAdminBakeries() {
+  return request<BakeryProfile[]>("/admin/bakeries");
+}
+
+export function createAdminBakery(body: {
+  email: string;
+  password: string;
+  display_name: string;
+  bakery_name: string;
+  logo_url?: string | null;
+  is_admin?: boolean;
+  menu_overrides?: Record<string, unknown>;
+}) {
+  return request<BakeryProfile>("/admin/bakeries", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateAdminBakery(
+  userId: string,
+  body: {
+    display_name: string;
+    bakery_name: string;
+    logo_url?: string | null;
+    is_admin?: boolean;
+    menu_overrides?: Record<string, unknown>;
+  }
+) {
+  return request<BakeryProfile>(`/admin/bakeries/${userId}`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteAdminBakery(userId: string) {
+  return request<{ ok: boolean }>(`/admin/bakeries/${userId}`, {
+    method: "DELETE",
+  });
 }

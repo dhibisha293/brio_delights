@@ -348,3 +348,13 @@ alter table public.orders add column if not exists offer_id uuid;
 alter table public.orders add column if not exists offer_name text;
 
 notify pgrst, 'reload schema';
+
+-- --------------------------------------------------------
+-- MULTI-BAKERY BRANDING, ADMIN & MENU OVERRIDES
+-- --------------------------------------------------------
+
+alter table public.profiles add column if not exists logo_url text;
+alter table public.profiles add column if not exists is_admin boolean not null default false;
+alter table public.profiles add column if not exists menu_overrides jsonb not null default '{}'::jsonb;
+
+notify pgrst, 'reload schema';
