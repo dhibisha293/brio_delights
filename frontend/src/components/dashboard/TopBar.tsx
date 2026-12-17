@@ -92,6 +92,27 @@ export default function TopBar({ title = "Dashboard" }: TopBarProps) {
               <button
                 type="button"
                 onClick={() => {
+                  setMenuOpen(false);
+                  navigate("/settings");
+                }}
+                style={{
+                  width: "100%",
+                  border: 0,
+                  background: "transparent",
+                  color: "var(--ink)",
+                  borderRadius: "8px",
+                  padding: "8px 12px",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  textAlign: "left",
+                  cursor: "pointer",
+                }}
+              >
+                Settings
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   localStorage.removeItem("brio_token");
                   localStorage.removeItem("brio_bakery_profile");
                   localStorage.removeItem("brio_menu_overrides");
