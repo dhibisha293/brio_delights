@@ -26,6 +26,14 @@ export default function App() {
   }
 
   const hasToken = Boolean(localStorage.getItem("brio_token"));
+  const isAdmin = (() => {
+    try {
+      const p = JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}");
+      return Boolean(p.is_admin);
+    } catch {
+      return false;
+    }
+  })();
 
   return (
     <Suspense
@@ -49,7 +57,7 @@ export default function App() {
           <Route path="/orders" element={<Orders />} />
           <Route path="/expenses" element={<Expenses />} />
           <Route path="/offers" element={<Offers />} />
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/admin" element={isAdmin ? <Admin /> : <Navigate to="/dashboard" replace />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/home" element={<Navigate to="/dashboard" replace />} />
         </Route>

@@ -17,6 +17,7 @@ export default function Login() {
     try {
       const res = await loginUser(email.trim(), password);
       localStorage.setItem("brio_token", res.access_token);
+      localStorage.removeItem("brio_admin_bakery_id");
       localStorage.setItem(
         "brio_bakery_profile",
         JSON.stringify({
