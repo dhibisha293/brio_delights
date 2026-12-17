@@ -17,7 +17,7 @@ export default function TopBar({ title = "Dashboard" }: TopBarProps) {
   }
   const displayName = stored.display_name || user?.display_name || "Admin";
   const bakeryName = stored.bakery_name || user?.bakery_name || "Brio Delights";
-  const isAdmin = Boolean(stored.is_admin || localStorage.getItem("brio_token") === "brio-admin-session");
+  const isAdmin = Boolean(stored.is_admin);
   const initial = displayName.charAt(0).toUpperCase();
 
   const today = new Date().toLocaleDateString("en-IN", {
