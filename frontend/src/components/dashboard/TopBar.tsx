@@ -52,6 +52,29 @@ export default function TopBar({ title = "Dashboard" }: TopBarProps) {
             Switch
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => {
+            localStorage.removeItem("brio_token");
+            localStorage.removeItem("brio_bakery_profile");
+            localStorage.removeItem("brio_menu_overrides");
+            localStorage.removeItem("brio_admin_bakery_id");
+            localStorage.removeItem("brio_dashboard_cache_v1");
+            navigate("/login");
+          }}
+          style={{
+            border: "1px solid var(--line)",
+            background: "var(--card)",
+            color: "var(--muted)",
+            borderRadius: "999px",
+            padding: "6px 12px",
+            fontSize: "12px",
+            fontWeight: 700,
+            cursor: "pointer",
+          }}
+        >
+          Logout
+        </button>
         <ThemeToggle />
         <div className="me">
           <div className="me-avatar" aria-hidden="true">
