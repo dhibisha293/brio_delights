@@ -20,6 +20,24 @@ export default function Settings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [pushStatus, setPushStatus] = useState<string | null>(null);
+
+  const enablePush = async () => {
+    if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+      setPushStatus("Push notifications are not supported on this browser.");
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") {
+      setPushStatus("Notification permission denied.");
+      return;
+    }
+    setPushStatus("Notifications enabled!");
+    new Notification("Brio Delights", {
+      body: "Order & delivery notifications are now active!",
+      icon: "/logo.jpg",
+    });
+  };
 
   useEffect(() => {
     getSettings()
@@ -195,6 +213,16 @@ export default function Settings() {
                 />
                 Enable order notifications
               </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={enablePush}
+                className="rounded-xl border border-lav-300 px-4 py-2 text-xs font-bold text-lav-700 hover:bg-lav-50"
+              >
+                Enable Phone / Browser Notifications
+              </button>
+              {pushStatus && <span className="text-xs font-semibold text-emerald-600">{pushStatus}</span>}
             </div>
           </div>
 

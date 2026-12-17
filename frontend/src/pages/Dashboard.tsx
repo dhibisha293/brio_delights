@@ -72,6 +72,32 @@ export default function Dashboard() {
       setLowStockItems(
         data.ingredients.filter((ing) => ing.current_stock <= ing.minimum_stock)
       );
+      if ("Notification" in window && Notification.permission === "granted") {
+        const nowD = new Date();
+        const tKey = getLocalDateKey(nowD);
+        const tomD = new Date(nowD);
+        tomD.setDate(tomD.getDate() + 1);
+        const tomKey = getLocalDateKey(tomD);
+        const lastNotified = localStorage.getItem("brio_notified_date");
+        if (lastNotified !== tKey) {
+          const active = data.orders.filter((o) => o.status === "Order Confirmed" || o.status === "Pending");
+          const dueToday = active.filter((o) => (o.delivery_date || "").slice(0, 10) === tKey);
+          const dueTomorrow = active.filter((o) => (o.delivery_date || "").slice(0, 10) === tomKey);
+          if (dueToday.length > 0) {
+            new Notification("Brio Delights — Due Today", {
+              body: `${dueToday.length} order(s) due for delivery today!`,
+              icon: "/logo.jpg",
+            });
+          }
+          if (dueTomorrow.length > 0) {
+            new Notification("Brio Delights — Due Tomorrow", {
+              body: `${dueTomorrow.length} order(s) due tomorrow (${formatDateDDMMYYYY(tomKey)})!`,
+              icon: "/logo.jpg",
+            });
+          }
+          localStorage.setItem("brio_notified_date", tKey);
+        }
+      }
       try {
         localStorage.setItem(DASHBOARD_CACHE_KEY, JSON.stringify(data));
       } catch {

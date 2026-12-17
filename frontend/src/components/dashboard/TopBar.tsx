@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../AuthContext";
 import ThemeToggle from "./ThemeToggle";
@@ -8,6 +9,7 @@ interface TopBarProps {
 
 export default function TopBar({ title = "Dashboard" }: TopBarProps) {
   const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
   const { user } = useAuth();
   let stored: { display_name?: string; bakery_name?: string; is_admin?: boolean } = {};
   try {
@@ -52,38 +54,68 @@ export default function TopBar({ title = "Dashboard" }: TopBarProps) {
             Switch
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => {
-            localStorage.removeItem("brio_token");
-            localStorage.removeItem("brio_bakery_profile");
-            localStorage.removeItem("brio_menu_overrides");
-            localStorage.removeItem("brio_admin_bakery_id");
-            localStorage.removeItem("brio_dashboard_cache_v1");
-            navigate("/login");
-          }}
-          style={{
-            border: "1px solid var(--line)",
-            background: "var(--card)",
-            color: "var(--muted)",
-            borderRadius: "999px",
-            padding: "6px 12px",
-            fontSize: "12px",
-            fontWeight: 700,
-            cursor: "pointer",
-          }}
-        >
-          Logout
-        </button>
         <ThemeToggle />
-        <div className="me">
-          <div className="me-avatar" aria-hidden="true">
-            {initial}
+        <div style={{ position: "relative" }}>
+          <div
+            className="me"
+            role="button"
+            tabIndex={0}
+            onClick={() => setMenuOpen((v) => !v)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") setMenuOpen((v) => !v);
+            }}
+            style={{ cursor: "pointer" }}
+          >
+            <div className="me-avatar" aria-hidden="true">
+              {initial}
+            </div>
+            <div>
+              <b>{displayName}</b>
+              <span>{bakeryName}</span>
+            </div>
           </div>
-          <div>
-            <b>{displayName}</b>
-            <span>{bakeryName}</span>
-          </div>
+          {menuOpen && (
+            <div
+              style={{
+                position: "absolute",
+                right: 0,
+                top: "calc(100% + 8px)",
+                background: "var(--card)",
+                border: "1px solid var(--line)",
+                borderRadius: "12px",
+                padding: "6px",
+                boxShadow: "0 10px 24px rgba(0,0,0,0.12)",
+                zIndex: 60,
+                minWidth: "130px",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  localStorage.removeItem("brio_token");
+                  localStorage.removeItem("brio_bakery_profile");
+                  localStorage.removeItem("brio_menu_overrides");
+                  localStorage.removeItem("brio_admin_bakery_id");
+                  localStorage.removeItem("brio_dashboard_cache_v1");
+                  navigate("/login");
+                }}
+                style={{
+                  width: "100%",
+                  border: 0,
+                  background: "transparent",
+                  color: "#dc2626",
+                  borderRadius: "8px",
+                  padding: "8px 12px",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  textAlign: "left",
+                  cursor: "pointer",
+                }}
+              >
+                Logout
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </header>

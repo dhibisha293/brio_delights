@@ -358,3 +358,21 @@ alter table public.profiles add column if not exists is_admin boolean not null d
 alter table public.profiles add column if not exists menu_overrides jsonb not null default '{}'::jsonb;
 
 notify pgrst, 'reload schema';
+
+-- --------------------------------------------------------
+-- WEB PUSH SUBSCRIPTIONS
+-- --------------------------------------------------------
+
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.push_subscriptions enable row level security;
+drop policy if exists "push_sub_backend_all" on public.push_subscriptions;
+create policy "push_sub_backend_all" on public.push_subscriptions for all using (true) with check (true);
+notify pgrst, 'reload schema';

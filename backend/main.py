@@ -1899,6 +1899,80 @@ def delete_bakery(target_user_id: str, _admin_id: str = Depends(_require_admin))
         raise _auth_error(f"Failed to delete bakery: {exc}")
 
 
+class PushSubIn(BaseModel):
+    endpoint: str
+    p256dh: str
+    auth: str
+
+@app.post("/push/subscribe")
+def subscribe_push(body: PushSubIn, user_id: str = Depends(_current_user_id)):
+    sb = get_supabase()
+    try:
+        sb.table("push_subscriptions").upsert({
+            "user_id": user_id,
+            "endpoint": body.endpoint,
+            "p256dh": body.p256dh,
+            "auth": body.auth,
+        }, on_conflict="endpoint").execute()
+        return {"ok": True}
+    except Exception as exc:
+        raise _missing_table_error(exc, "push_subscriptions")
+
+@app.get("/push/vapid-public-key")
+def get_vapid_public_key():
+    return {"public_key": os.getenv("VAPID_PUBLIC_KEY", "")}
+
+@app.api_route("/push/send-reminders", methods=["GET", "POST"])
+def send_push_reminders():
+    import json
+    from datetime import timedelta
+    from pywebpush import webpush
+
+    priv_key = os.getenv("VAPID_PRIVATE_KEY", "")
+    if not priv_key:
+        return {"ok": False, "error": "VAPID_PRIVATE_KEY not configured"}
+
+    sb = get_supabase()
+    today = date.today()
+    tomorrow = today + timedelta(days=1)
+    today_s, tom_s = today.isoformat(), tomorrow.isoformat()
+
+    subs = sb.table("push_subscriptions").select("*").execute().data or []
+    orders = sb.table("orders").select("user_id,delivery_date,status").in_("status", ["Order Confirmed", "Pending"]).execute().data or []
+
+    sent = 0
+    for s in subs:
+        uid = s.get("user_id")
+        u_orders = [o for o in orders if o.get("user_id") == uid]
+        due_today = sum(1 for o in u_orders if (o.get("delivery_date") or "")[:10] == today_s)
+        due_tom = sum(1 for o in u_orders if (o.get("delivery_date") or "")[:10] == tom_s)
+        if due_today == 0 and due_tom == 0:
+            continue
+        parts = []
+        if due_today:
+            parts.append(f"{due_today} order(s) due today")
+        if due_tom:
+            parts.append(f"{due_tom} order(s) due tomorrow")
+        try:
+            webpush(
+                subscription_info={
+                    "endpoint": s["endpoint"],
+                    "keys": {"p256dh": s["p256dh"], "auth": s["auth"]},
+                },
+                data=json.dumps({
+                    "title": "Brio Delights — Delivery Reminder",
+                    "body": " · ".join(parts),
+                    "url": "/dashboard",
+                }),
+                vapid_private_key=priv_key,
+                vapid_claims={"sub": "mailto:admin@briodelights.app"},
+            )
+            sent += 1
+        except Exception:
+            pass
+    return {"ok": True, "sent": sent}
+
+
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", "8000"))
