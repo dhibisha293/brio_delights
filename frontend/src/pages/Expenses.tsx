@@ -277,12 +277,14 @@ export default function Expenses() {
                 placeholder="Expense title *"
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
-                className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
+                className="w-full rounded-xl border px-3 py-2 text-sm"
               />
               <select
                 value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
+                className="w-full rounded-xl border px-3 py-2 text-sm"
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>{c}</option>
@@ -296,21 +298,24 @@ export default function Expenses() {
                 placeholder="Amount (₹) *"
                 value={form.amount}
                 onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })}
-                className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
+                className="w-full rounded-xl border px-3 py-2 text-sm"
               />
               <input
                 type="date"
                 required
                 value={form.expense_date}
                 onChange={(e) => setForm({ ...form, expense_date: e.target.value })}
-                className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
+                className="w-full rounded-xl border px-3 py-2 text-sm"
               />
               <textarea
                 placeholder="Notes (optional)"
                 value={form.notes || ""}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
                 rows={2}
-                className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
+                className="w-full rounded-xl border px-3 py-2 text-sm"
               />
             </div>
             <div className="flex justify-end gap-2">

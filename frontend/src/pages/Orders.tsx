@@ -1118,7 +1118,7 @@ export default function Orders() {
                 </div>
 
               </div>
-              <div className="mt-8 flex items-center justify-end gap-3">
+              <div className="mt-8 flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsFormOpen(false)}

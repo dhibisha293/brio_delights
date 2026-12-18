@@ -80,7 +80,7 @@ export default function TopBar({ title = "Dashboard" }: TopBarProps) {
                 position: "absolute",
                 right: 0,
                 top: "calc(100% + 8px)",
-                background: "var(--card)",
+                background: "var(--bg)",
                 border: "1px solid var(--line)",
                 borderRadius: "12px",
                 padding: "6px",

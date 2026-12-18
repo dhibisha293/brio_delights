@@ -108,7 +108,7 @@ export default function Settings() {
                   required
                   value={form.display_name}
                   onChange={(e) => setForm({ ...form, display_name: e.target.value })}
-                  className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                  className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 />
               </div>
               <div>
@@ -117,7 +117,7 @@ export default function Settings() {
                   required
                   value={form.bakery_name}
                   onChange={(e) => setForm({ ...form, bakery_name: e.target.value })}
-                  className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                  className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 />
               </div>
               <div>
@@ -125,7 +125,7 @@ export default function Settings() {
                 <input
                   value={form.phone || ""}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                  className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 />
               </div>
               <div>
@@ -134,7 +134,7 @@ export default function Settings() {
                   type="email"
                   value={form.email || ""}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                  className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 />
               </div>
             </div>
@@ -143,7 +143,7 @@ export default function Settings() {
               <input
                 value={form.address || ""}
                 onChange={(e) => setForm({ ...form, address: e.target.value })}
-                className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
               />
             </div>
           </div>
@@ -156,7 +156,7 @@ export default function Settings() {
                 <input
                   value={form.gst_number || ""}
                   onChange={(e) => setForm({ ...form, gst_number: e.target.value })}
-                  className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                  className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 />
               </div>
               <div>
@@ -168,7 +168,7 @@ export default function Settings() {
                   step="0.1"
                   value={form.tax_rate}
                   onChange={(e) => setForm({ ...form, tax_rate: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                  className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 />
               </div>
               <div>
@@ -176,7 +176,7 @@ export default function Settings() {
                 <input
                   value={form.currency}
                   onChange={(e) => setForm({ ...form, currency: e.target.value })}
-                  className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                  className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 />
               </div>
               <div>
@@ -184,7 +184,7 @@ export default function Settings() {
                 <input
                   value={form.invoice_prefix}
                   onChange={(e) => setForm({ ...form, invoice_prefix: e.target.value })}
-                  className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                  className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 />
               </div>
             </div>
@@ -198,7 +198,7 @@ export default function Settings() {
                 <select
                   value={form.theme_preference}
                   onChange={(e) => setForm({ ...form, theme_preference: e.target.value })}
-                  className="w-full rounded-xl border border-lav-200 px-3 py-2 text-sm dark:border-lav-800 dark:bg-lav-950"
+                  className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 >
                   <option value="system">System</option>
                   <option value="light">Light</option>

@@ -282,3 +282,9 @@ textarea:user-invalid {
   box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.2) !important;
   background-color: rgba(254, 242, 242, 0.55);
 }
+
+input::placeholder,
+textarea::placeholder {
+  color: #ffffff !important;
+  opacity: 0.85;
+}

@@ -20,6 +20,8 @@ export default function Layout() {
     "/customers": "Customers",
     "/orders": "Orders",
     "/expenses": "Expenses",
+    "/offers": "Offers",
+    "/admin": "Admin",
     "/settings": "Settings",
   };
 
