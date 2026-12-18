@@ -16,8 +16,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title || "Brio Delights", {
       body: data.body,
-      icon: "/logo.jpg",
-      badge: "/logo.jpg",
+      icon: "/logo-192.jpg",
+      badge: "/logo-192.jpg",
       data: { url: data.url || "/dashboard" },
     })
   );

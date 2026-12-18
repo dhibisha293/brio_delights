@@ -118,6 +118,7 @@ export default function TopBar({ title = "Dashboard" }: TopBarProps) {
                   localStorage.removeItem("brio_menu_overrides");
                   localStorage.removeItem("brio_admin_bakery_id");
                   localStorage.removeItem("brio_dashboard_cache_v1");
+                  localStorage.removeItem("brio_orders_cache_v1");
                   navigate("/login");
                 }}
                 style={{

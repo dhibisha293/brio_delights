@@ -31,6 +31,7 @@ export default function Login() {
       );
       localStorage.setItem("brio_menu_overrides", JSON.stringify(res.menu_overrides || {}));
       localStorage.removeItem("brio_dashboard_cache_v1");
+      localStorage.removeItem("brio_orders_cache_v1");
 
       document.title = `${res.bakery_name} · Bakery Manager`;
       if (res.logo_url) {

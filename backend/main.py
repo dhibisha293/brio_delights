@@ -1,5 +1,7 @@
 import logging
 import os
+import threading
+import time
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -46,17 +48,54 @@ app.add_middleware(
 )
 
 
+_SUPABASE_CLIENT: Optional[Client] = None
+_SUPABASE_LOCK = threading.Lock()
+
+
 def get_supabase() -> Client:
     if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Supabase is not configured. Copy backend/.env.example to backend/.env and add your project keys.",
         )
+    global _SUPABASE_CLIENT
+    # Reuse one client so its HTTP connection pool (and TLS session) is shared
+    # across requests instead of opening a new connection to Supabase every call.
+    if _SUPABASE_CLIENT is None:
+        with _SUPABASE_LOCK:
+            if _SUPABASE_CLIENT is None:
+                _SUPABASE_CLIENT = _new_supabase()
+    return _SUPABASE_CLIENT
+
+
+def _new_supabase() -> Client:
+    """A fresh client. Use for auth calls that store a user session (sign-in),
+    so the shared service-role client never picks up a user's session."""
     return create_client(
         SUPABASE_URL,
         SUPABASE_SERVICE_ROLE_KEY,
         options=ClientOptions(httpx_client=httpx.Client(verify=SUPABASE_SSL_VERIFY)),
     )
+
+
+_TOKEN_CACHE: Dict[str, tuple] = {}
+_TOKEN_TTL = 300  # seconds
+
+
+def _user_id_for_token(token: str) -> Optional[str]:
+    """Validate a Supabase access token, caching the result for a few minutes
+    so every API call doesn't make an extra round trip to Supabase Auth."""
+    now = time.monotonic()
+    hit = _TOKEN_CACHE.get(token)
+    if hit and hit[1] > now:
+        return hit[0]
+    res = get_supabase().auth.get_user(token)
+    uid = res.user.id if res and res.user and res.user.id else None
+    if uid:
+        if len(_TOKEN_CACHE) > 1000:
+            _TOKEN_CACHE.clear()
+        _TOKEN_CACHE[token] = (uid, now + _TOKEN_TTL)
+    return uid
 
 
 class ChatIn(BaseModel):
@@ -196,10 +235,9 @@ def _current_user_id(
             return x_bakery_id.strip() if x_bakery_id and x_bakery_id.strip() else DEFAULT_USER_ID
         if token:
             try:
-                sb = get_supabase()
-                res = sb.auth.get_user(token)
-                if res and res.user and res.user.id:
-                    return res.user.id
+                uid = _user_id_for_token(token)
+                if uid:
+                    return uid
             except Exception:
                 raise _auth_error("Invalid or expired session. Please log in again.", 401)
     return DEFAULT_USER_ID
@@ -784,12 +822,13 @@ def list_ingredients(user_id: str = Depends(_current_user_id)):
     sb = get_supabase()
     try:
         # Fetch ingredients
-        ing_result = sb.table("ingredients").select("*").eq("user_id", user_id).order("name").execute()
-        ingredients = ing_result.data or []
-
-        # Fetch all purchases to calculate current stock
-        purchases_result = sb.table("ingredient_purchases").select("ingredient_id, remaining_quantity").eq("user_id", user_id).execute()
-        purchases = purchases_result.data or []
+        # Fetch ingredients and purchases in parallel (they don't depend on each other)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_ing = pool.submit(lambda: sb.table("ingredients").select("*").eq("user_id", user_id).order("name").execute())
+            f_pur = pool.submit(lambda: sb.table("ingredient_purchases").select("ingredient_id, remaining_quantity").eq("user_id", user_id).execute())
+        ingredients = f_ing.result().data or []
+        purchases = f_pur.result().data or []
 
         # Aggregate stock
         stock_map = {}
@@ -1714,12 +1753,24 @@ def get_dashboard_summary(user_id: str = Depends(_current_user_id)):
         f_offers = pool.submit(safe_call, list_offers)
         f_ingredients = pool.submit(safe_call, list_ingredients)
 
+    # Send only what the dashboard uses, to keep the payload small.
+    slim_orders = [
+        o.model_dump(exclude={"notes", "customer_phone", "advance_amount", "updated_at"}, mode="json")
+        if hasattr(o, "model_dump") else o
+        for o in f_orders.result()
+    ]
+    low_stock = []
+    for ing in f_ingredients.result():
+        d = ing.model_dump(mode="json") if hasattr(ing, "model_dump") else ing
+        if (d.get("current_stock") or 0) <= (d.get("minimum_stock") or 0):
+            low_stock.append(d)
+
     return {
-        "orders": f_orders.result(),
+        "orders": slim_orders,
         "pantry": f_pantry.result(),
         "expenses": f_expenses.result(),
         "offers": f_offers.result(),
-        "ingredients": f_ingredients.result(),
+        "ingredients": low_stock,
     }
 
 
@@ -1774,7 +1825,7 @@ def auth_login(body: LoginIn):
     try:
         login_email = uname if "@" in uname else f"{uname}@brio.local"
         login_pw = body.password if len(body.password) >= 6 else f"{body.password}__"
-        res = sb.auth.sign_in_with_password({"email": login_email, "password": login_pw})
+        res = _new_supabase().auth.sign_in_with_password({"email": login_email, "password": login_pw})
         if not res or not res.session or not res.user:
             raise _auth_error("Invalid email or password.", 401)
         uid = res.user.id
@@ -1802,8 +1853,7 @@ def _require_admin(authorization: Optional[str] = Header(default=None)) -> str:
             return DEFAULT_USER_ID
         if token:
             sb = get_supabase()
-            res = sb.auth.get_user(token)
-            uid = res.user.id if res and res.user else None
+            uid = _user_id_for_token(token)
             if uid:
                 prof = sb.table("profiles").select("is_admin").eq("id", uid).maybe_single().execute()
                 if prof.data and prof.data.get("is_admin"):

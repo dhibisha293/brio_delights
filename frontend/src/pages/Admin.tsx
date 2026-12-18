@@ -144,6 +144,7 @@ export default function Admin() {
       })
     );
     localStorage.removeItem("brio_dashboard_cache_v1");
+    localStorage.removeItem("brio_orders_cache_v1");
     document.title = `${b.bakery_name} · Bakery Manager`;
     if (b.logo_url) {
       const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');

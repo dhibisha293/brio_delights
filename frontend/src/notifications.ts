@@ -29,7 +29,7 @@ async function getRegistration(): Promise<ServiceWorkerRegistration | null> {
  */
 export async function showLocalNotification(title: string, options: NotificationOptions = {}) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
-  const opts: NotificationOptions = { icon: "/logo.jpg", badge: "/logo.jpg", ...options };
+  const opts: NotificationOptions = { icon: "/logo-192.jpg", badge: "/logo-192.jpg", ...options };
   const reg = await getRegistration();
   if (reg) {
     try {

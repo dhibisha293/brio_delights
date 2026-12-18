@@ -45,14 +45,27 @@ function getFlavoursForType(productType: string): string[] {
   return Array.from(new Set([...CAKE_FLAVOURS, ...BROWNIE_FLAVOURS]));
 }
 
+const ORDERS_CACHE_KEY = "brio_orders_cache_v1";
+
+function readOrdersCache(): Order[] {
+  try {
+    const raw = localStorage.getItem(ORDERS_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function Orders() {
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [orders, setOrders] = useState<Order[]>(readOrdersCache);
   const [offers, setOffers] = useState<Offer[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  // Only show the spinner when there is nothing cached to show yet.
+  const [isLoading, setIsLoading] = useState(() => readOrdersCache().length === 0);
   const [error, setError] = useState("");
 
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("Order Confirmed");
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
@@ -128,10 +141,15 @@ export default function Orders() {
   });
 
   const loadOrders = async () => {
-    setIsLoading(true);
+    if (orders.length === 0) setIsLoading(true);
     try {
       const data = await listOrders();
       setOrders(data);
+      try {
+        localStorage.setItem(ORDERS_CACHE_KEY, JSON.stringify(data));
+      } catch {
+        // ignore quota errors
+      }
     } catch (err: any) {
       setError(err.message || "Failed to load orders");
     } finally {
