@@ -464,6 +464,17 @@ export function updateSettings(body: BusinessSettingsIn) {
   });
 }
 
+export function getVapidPublicKey() {
+  return request<{ public_key: string }>("/push/vapid-public-key");
+}
+
+export function subscribePush(body: { endpoint: string; p256dh: string; auth: string }) {
+  return request<{ ok: boolean }>("/push/subscribe", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 // -----------------------------------------------------------------------------
 // OFFERS MODULE
 // -----------------------------------------------------------------------------

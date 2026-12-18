@@ -1932,17 +1932,33 @@ def send_push_reminders():
     if not priv_key:
         return {"ok": False, "error": "VAPID_PRIVATE_KEY not configured"}
 
+    from pywebpush import WebPushException
+
     sb = get_supabase()
-    today = date.today()
+    # Use the bakery's local date, not the server's (Render runs in UTC).
+    try:
+        from zoneinfo import ZoneInfo
+        today = datetime.now(ZoneInfo(os.getenv("APP_TIMEZONE", "Asia/Kolkata"))).date()
+    except Exception:
+        today = date.today()
     tomorrow = today + timedelta(days=1)
     today_s, tom_s = today.isoformat(), tomorrow.isoformat()
 
     subs = sb.table("push_subscriptions").select("*").execute().data or []
     orders = sb.table("orders").select("user_id,delivery_date,status").in_("status", ["Order Confirmed", "Pending"]).execute().data or []
+    try:
+        profiles = sb.table("profiles").select("id,notifications_enabled").execute().data or []
+        disabled = {p["id"] for p in profiles if p.get("notifications_enabled") is False}
+    except Exception:
+        disabled = set()
 
     sent = 0
+    failed = 0
+    removed = 0
     for s in subs:
         uid = s.get("user_id")
+        if uid in disabled:
+            continue
         u_orders = [o for o in orders if o.get("user_id") == uid]
         due_today = sum(1 for o in u_orders if (o.get("delivery_date") or "")[:10] == today_s)
         due_tom = sum(1 for o in u_orders if (o.get("delivery_date") or "")[:10] == tom_s)
@@ -1968,9 +1984,22 @@ def send_push_reminders():
                 vapid_claims={"sub": "mailto:admin@briodelights.app"},
             )
             sent += 1
-        except Exception:
-            pass
-    return {"ok": True, "sent": sent}
+        except WebPushException as exc:
+            code = getattr(getattr(exc, "response", None), "status_code", None)
+            if code in (404, 410):
+                # The browser unsubscribed or the subscription expired.
+                try:
+                    sb.table("push_subscriptions").delete().eq("endpoint", s["endpoint"]).execute()
+                    removed += 1
+                except Exception:
+                    pass
+            else:
+                failed += 1
+                logger.warning("Web push failed (%s): %s", code, exc)
+        except Exception as exc:
+            failed += 1
+            logger.warning("Web push failed: %s", exc)
+    return {"ok": True, "sent": sent, "failed": failed, "removed": removed}
 
 
 if __name__ == "__main__":

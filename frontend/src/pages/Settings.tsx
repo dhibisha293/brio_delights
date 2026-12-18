@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Save, CheckCircle2 } from "lucide-react";
 import { BusinessSettingsIn, getSettings, updateSettings } from "../api";
+import { enablePushNotifications, setNotificationsEnabledFlag } from "../notifications";
 
 export default function Settings() {
   const [form, setForm] = useState<BusinessSettingsIn>({
@@ -22,21 +23,23 @@ export default function Settings() {
   const [saved, setSaved] = useState(false);
   const [pushStatus, setPushStatus] = useState<string | null>(null);
 
+  const [pushError, setPushError] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+
   const enablePush = async () => {
-    if (!("Notification" in window) || !("serviceWorker" in navigator)) {
-      setPushStatus("Push notifications are not supported on this browser.");
-      return;
+    setPushBusy(true);
+    setPushStatus(null);
+    setPushError(false);
+    try {
+      await enablePushNotifications();
+      setForm((f) => ({ ...f, notifications_enabled: true }));
+      setPushStatus("Notifications enabled on this device!");
+    } catch (err) {
+      setPushError(true);
+      setPushStatus(err instanceof Error ? err.message : "Could not enable notifications.");
+    } finally {
+      setPushBusy(false);
     }
-    const perm = await Notification.requestPermission();
-    if (perm !== "granted") {
-      setPushStatus("Notification permission denied.");
-      return;
-    }
-    setPushStatus("Notifications enabled!");
-    new Notification("Brio Delights", {
-      body: "Order & delivery notifications are now active!",
-      icon: "/logo.jpg",
-    });
   };
 
   useEffect(() => {
@@ -55,6 +58,7 @@ export default function Settings() {
           theme_preference: data.theme_preference,
           notifications_enabled: data.notifications_enabled,
         });
+        setNotificationsEnabledFlag(data.notifications_enabled);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load settings."))
       .finally(() => setLoading(false));
@@ -67,6 +71,7 @@ export default function Settings() {
     setSaved(false);
     try {
       await updateSettings(form);
+      setNotificationsEnabledFlag(form.notifications_enabled);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
@@ -218,11 +223,14 @@ export default function Settings() {
               <button
                 type="button"
                 onClick={enablePush}
+                disabled={pushBusy}
                 className="rounded-xl border border-lav-300 px-4 py-2 text-xs font-bold text-lav-700 hover:bg-lav-50"
               >
                 Enable Phone / Browser Notifications
               </button>
-              {pushStatus && <span className="text-xs font-semibold text-emerald-600">{pushStatus}</span>}
+              {pushStatus && (
+                <span className={`text-xs font-semibold ${pushError ? "text-red-600" : "text-emerald-600"}`}>{pushStatus}</span>
+              )}
             </div>
           </div>
 

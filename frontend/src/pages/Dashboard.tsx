@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Order, Offer, Ingredient, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers, listIngredients, getDashboardSummary, formatDateDDMMYYYY } from "../api";
 import { lookupMenuCost, lookupMenuPrice } from "../menuPrices";
+import { notificationsEnabled, showLocalNotification } from "../notifications";
 import {
   AwningHero,
   StatsStrip,
@@ -72,7 +73,7 @@ export default function Dashboard() {
       setLowStockItems(
         data.ingredients.filter((ing) => ing.current_stock <= ing.minimum_stock)
       );
-      if ("Notification" in window && Notification.permission === "granted") {
+      if ("Notification" in window && Notification.permission === "granted" && notificationsEnabled()) {
         const nowD = new Date();
         const tKey = getLocalDateKey(nowD);
         const tomD = new Date(nowD);
@@ -84,15 +85,15 @@ export default function Dashboard() {
           const dueToday = active.filter((o) => (o.delivery_date || "").slice(0, 10) === tKey);
           const dueTomorrow = active.filter((o) => (o.delivery_date || "").slice(0, 10) === tomKey);
           if (dueToday.length > 0) {
-            new Notification("Brio Delights — Due Today", {
+            void showLocalNotification("Brio Delights — Due Today", {
               body: `${dueToday.length} order(s) due for delivery today!`,
-              icon: "/logo.jpg",
+              tag: "brio-due-today",
             });
           }
           if (dueTomorrow.length > 0) {
-            new Notification("Brio Delights — Due Tomorrow", {
+            void showLocalNotification("Brio Delights — Due Tomorrow", {
               body: `${dueTomorrow.length} order(s) due tomorrow (${formatDateDDMMYYYY(tomKey)})!`,
-              icon: "/logo.jpg",
+              tag: "brio-due-tomorrow",
             });
           }
           localStorage.setItem("brio_notified_date", tKey);
