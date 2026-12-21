@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Shield, Plus, Pencil, Trash2, X, ArrowRight } from "lucide-react";
 import {
   BakeryProfile,
@@ -12,7 +11,6 @@ import {
 const ADMIN_CACHE_KEY = "brio_admin_bakeries_cache";
 
 export default function Admin() {
-  const navigate = useNavigate();
   const [bakeries, setBakeries] = useState<BakeryProfile[]>(() => {
     try {
       const raw = localStorage.getItem(ADMIN_CACHE_KEY);
@@ -150,7 +148,7 @@ export default function Admin() {
       const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
       if (icon) icon.href = b.logo_url;
     }
-    navigate("/dashboard");
+    window.location.href = "/dashboard";
   };
 
   const handleDeleteBakery = async (b: BakeryProfile) => {

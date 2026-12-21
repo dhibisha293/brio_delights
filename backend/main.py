@@ -237,6 +237,14 @@ def _current_user_id(
             try:
                 uid = _user_id_for_token(token)
                 if uid:
+                    if x_bakery_id and x_bakery_id.strip():
+                        try:
+                            sb = get_supabase()
+                            prof = sb.table("profiles").select("is_admin").eq("id", uid).limit(1).execute().data
+                            if prof and prof[0].get("is_admin"):
+                                return x_bakery_id.strip()
+                        except Exception:
+                            pass
                     return uid
             except Exception:
                 raise _auth_error("Invalid or expired session. Please log in again.", 401)
