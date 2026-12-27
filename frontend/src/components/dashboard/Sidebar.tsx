@@ -34,7 +34,7 @@ export default function Sidebar() {
         </div>
         <div>
           <div className="brand-name">{bakeryName}</div>
-          <div className="brand-sub">{bakeryName}</div>
+          <div className="brand-sub">Bakery Manager</div>
         </div>
       </div>
       <nav className="nav" aria-label="Main">

@@ -43,7 +43,7 @@ export default function TopBar({ title = "Dashboard" }: TopBarProps) {
             style={{
               border: "1px solid var(--line)",
               background: "var(--card)",
-              color: "var(--hero)",
+              color: "var(--ink)",
               borderRadius: "999px",
               padding: "6px 12px",
               fontSize: "12px",

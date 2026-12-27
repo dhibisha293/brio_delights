@@ -247,7 +247,7 @@ export default function Admin() {
                   <div className="text-xs" style={{ color: "var(--muted)" }}>
                     Owner: {b.display_name}
                   </div>
-                  <div className="mt-1 flex flex-wrap gap-3 text-xs" style={{ color: "var(--muted)" }}>
+                  <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs" style={{ color: "var(--muted)" }}>
                     <span>Orders: <strong style={{ color: "var(--ink)" }}>{b.orders_count ?? 0}</strong></span>
                     <span>Sales: <strong style={{ color: "var(--ink)" }}>₹{(b.total_sales ?? 0).toLocaleString("en-IN")}</strong></span>
                     <span>Expenses: <strong style={{ color: "var(--ink)" }}>₹{(b.total_expenses ?? 0).toLocaleString("en-IN")}</strong></span>
