@@ -1004,10 +1004,10 @@ export default function Orders() {
                             const totalPrice = queuedTotalPrice + curPrice;
                             const totalExp = queuedTotalExp + curExp;
                             return (
-                              <div className="mt-1 pt-1.5 border-t border-lav-200 flex justify-between font-bold text-lav-900">
+                              <div className="mt-2 pt-2 border-t border-lav-200 flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-lav-900">
                                 <span>Total ({queuedItems.length + (curPrice > 0 || curExp > 0 ? 1 : 0)} items)</span>
                                 <span className="whitespace-nowrap">
-                                  Cost ₹{totalPrice.toLocaleString("en-IN")} · Exp ₹{totalExp.toLocaleString("en-IN")}
+                                  Total Price: ₹{totalPrice.toLocaleString("en-IN")} · Total Expense: ₹{totalExp.toLocaleString("en-IN")}
                                 </span>
                               </div>
                             );
