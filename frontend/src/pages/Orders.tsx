@@ -981,8 +981,7 @@ export default function Orders() {
                     </div>
                   </div>
 
-                  {!editingOrder && (
-                    <div className="mt-4 space-y-2">
+                  <div className="mt-4 space-y-2">
                       {queuedItems.length > 0 && (
                         <div className="rounded-xl bg-lav-50 p-3 text-xs space-y-1.5">
                           <div className="font-semibold text-lav-800">
@@ -1045,8 +1044,7 @@ export default function Orders() {
                       >
                         + Add another item (Cake / Brownie / Bento)
                       </button>
-                    </div>
-                  )}
+                  </div>
                 </div>
 
                 <hr className="border-lav-100" />
