@@ -984,16 +984,35 @@ export default function Orders() {
                   {!editingOrder && (
                     <div className="mt-4 space-y-2">
                       {queuedItems.length > 0 && (
-                        <div className="rounded-xl bg-lav-50 p-3 text-xs space-y-1">
+                        <div className="rounded-xl bg-lav-50 p-3 text-xs space-y-1.5">
                           <div className="font-semibold text-lav-800">
                             Items added to this order ({queuedItems.length}):
                           </div>
                           {queuedItems.map((q, idx) => (
-                            <div key={idx} className="flex justify-between text-lav-700">
+                            <div key={idx} className="flex justify-between gap-2 text-lav-700">
                               <span>{q.product_name} ({q.flavour || q.product_type} · {q.quantity})</span>
-                              <span className="font-semibold">₹{q.price}</span>
+                              <span className="font-semibold whitespace-nowrap">
+                                ₹{q.price}
+                                {q.makingExpense ? ` · Exp ₹${q.makingExpense}` : ""}
+                              </span>
                             </div>
                           ))}
+                          {(() => {
+                            const queuedTotalPrice = queuedItems.reduce((sum, q) => sum + (parseFloat(q.price) || 0), 0);
+                            const queuedTotalExp = queuedItems.reduce((sum, q) => sum + (parseFloat(q.makingExpense) || 0), 0);
+                            const curPrice = parseFloat(formData.price) || 0;
+                            const curExp = parseFloat(makingExpense) || 0;
+                            const totalPrice = queuedTotalPrice + curPrice;
+                            const totalExp = queuedTotalExp + curExp;
+                            return (
+                              <div className="mt-1 pt-1.5 border-t border-lav-200 flex justify-between font-bold text-lav-900">
+                                <span>Total ({queuedItems.length + (curPrice > 0 || curExp > 0 ? 1 : 0)} items)</span>
+                                <span className="whitespace-nowrap">
+                                  Cost ₹{totalPrice.toLocaleString("en-IN")} · Exp ₹{totalExp.toLocaleString("en-IN")}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
                       <button
