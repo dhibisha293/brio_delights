@@ -203,6 +203,7 @@ export default function Orders() {
         notes: order.notes || "",
       });
     } else {
+      setQueuedItems([]);
       setEditingOrder(null);
       setFormData({
         customer_name: "",
@@ -1017,7 +1018,10 @@ export default function Orders() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (!formData.product_name || !formData.quantity || !formData.price) return;
+                          if (!formData.product_name || !formData.quantity || !formData.price) {
+                            setError("Please select a product name, quantity, and price before adding another item.");
+                            return;
+                          }
                           setQueuedItems((prev) => [
                             ...prev,
                             {
@@ -1129,7 +1133,14 @@ export default function Orders() {
                         type="number"
                         step="0.01"
                         min="0"
-                        max={formData.price || undefined}
+                        max={
+                          (() => {
+                            const total =
+                              queuedItems.reduce((sum, q) => sum + (parseFloat(q.price) || 0), 0) +
+                              (parseFloat(formData.price) || 0);
+                            return total > 0 ? total : undefined;
+                          })()
+                        }
                         value={formData.advance_amount}
                         onChange={(e) => setFormData({ ...formData, advance_amount: e.target.value })}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500"
