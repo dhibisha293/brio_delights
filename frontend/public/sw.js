@@ -18,7 +18,10 @@ self.addEventListener("push", (event) => {
       body: data.body,
       icon: "/logo-192.jpg",
       badge: "/logo-192.jpg",
-      data: { url: data.url || "/dashboard" },
+      // A newer reminder replaces the older one instead of stacking up.
+      tag: data.tag || "brio-order-reminder",
+      renotify: true,
+      data: { url: data.url || "/orders" },
     })
   );
 });

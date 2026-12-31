@@ -1,4 +1,5 @@
 import logging
+import re
 import os
 import threading
 import time
@@ -225,30 +226,46 @@ def _auth_error(message: str, code: int = status.HTTP_400_BAD_REQUEST) -> HTTPEx
 
 DEFAULT_USER_ID = "a05f8c54-de06-45b1-bb9d-3230254c0d3a"
 
+# Fixed session keys for the two built-in logins (see auth_login).
+ADMIN_SESSION_TOKEN = "brio-admin-session"   # ajith: admin, may switch bakeries
+OWNER_SESSION_TOKEN = "brio-owner-session"   # dhibi: the main bakery only
+
+_LOGIN_REQUIRED = "Please log in to continue."
+
+
+def _bearer_token(authorization: Optional[str]) -> str:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization.split(" ", 1)[1].strip()
+    return ""
+
+
 def _current_user_id(
     authorization: Optional[str] = Header(default=None),
     x_bakery_id: Optional[str] = Header(default=None),
 ) -> str:
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization.split(" ", 1)[1].strip()
-        if token == "brio-admin-session":
-            return x_bakery_id.strip() if x_bakery_id and x_bakery_id.strip() else DEFAULT_USER_ID
-        if token:
-            try:
-                uid = _user_id_for_token(token)
-                if uid:
-                    if x_bakery_id and x_bakery_id.strip():
-                        try:
-                            sb = get_supabase()
-                            prof = sb.table("profiles").select("is_admin").eq("id", uid).limit(1).execute().data
-                            if prof and prof[0].get("is_admin"):
-                                return x_bakery_id.strip()
-                        except Exception:
-                            pass
-                    return uid
-            except Exception:
-                raise _auth_error("Invalid or expired session. Please log in again.", 401)
-    return DEFAULT_USER_ID
+    token = _bearer_token(authorization)
+    if not token:
+        # No login: refuse instead of falling back to the main bakery's data.
+        raise _auth_error(_LOGIN_REQUIRED, 401)
+    if token == ADMIN_SESSION_TOKEN:
+        return x_bakery_id.strip() if x_bakery_id and x_bakery_id.strip() else DEFAULT_USER_ID
+    if token == OWNER_SESSION_TOKEN:
+        return DEFAULT_USER_ID
+    try:
+        uid = _user_id_for_token(token)
+    except Exception:
+        uid = None
+    if not uid:
+        raise _auth_error("Invalid or expired session. Please log in again.", 401)
+    if x_bakery_id and x_bakery_id.strip():
+        # Only admins may act on another bakery.
+        try:
+            prof = get_supabase().table("profiles").select("is_admin").eq("id", uid).limit(1).execute().data
+            if prof and prof[0].get("is_admin"):
+                return x_bakery_id.strip()
+        except Exception:
+            pass
+    return uid
 
 
 def _missing_table_error(exc: Exception, table: str) -> HTTPException:
@@ -1032,6 +1049,7 @@ class OrderIn(BaseModel):
     price: float = Field(ge=0)
     order_date: date
     delivery_date: Optional[date] = None
+    delivery_time: Optional[str] = Field(default=None, max_length=10)  # "HH:MM", optional
     status: str = Field(default="Completed")
     payment_status: str = Field(default="Paid")
     advance_amount: Optional[float] = Field(default=None, ge=0)
@@ -1057,6 +1075,7 @@ def _order_out(row: dict) -> OrderOut:
         price=float(row["price"]),
         order_date=row["order_date"],
         delivery_date=row.get("delivery_date"),
+        delivery_time=row.get("delivery_time") or None,
         status=row["status"],
         payment_status=row["payment_status"],
         advance_amount=float(row["advance_amount"]) if row.get("advance_amount") is not None else None,
@@ -1067,6 +1086,19 @@ def _order_out(row: dict) -> OrderOut:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
+
+def _write_order(build, row: dict):
+    """Run an orders insert/update. If the delivery_time column hasn't been added
+    to the database yet, save the order without it instead of failing."""
+    try:
+        return build(row).execute()
+    except Exception as exc:
+        if "delivery_time" in str(exc) and "delivery_time" in row:
+            logger.warning("orders.delivery_time column missing; run backend/schema.sql. Saving without it.")
+            row = {k: v for k, v in row.items() if k != "delivery_time"}
+            return build(row).execute()
+        raise
+
 
 @app.get("/orders", response_model=List[OrderOut])
 def list_orders(user_id: str = Depends(_current_user_id)):
@@ -1083,7 +1115,7 @@ def add_order(body: OrderIn, user_id: str = Depends(_current_user_id)):
     try:
         if body.advance_amount is not None and body.advance_amount > body.price:
             raise _auth_error("Advance amount cannot be greater than the total price.")
-        result = sb.table("orders").insert({
+        result = _write_order(lambda row: sb.table("orders").insert(row), {
             "user_id": user_id,
             "customer_name": body.customer_name.strip(),
             "customer_phone": body.customer_phone.strip() if body.customer_phone else None,
@@ -1094,6 +1126,7 @@ def add_order(body: OrderIn, user_id: str = Depends(_current_user_id)):
             "price": body.price,
             "order_date": body.order_date.isoformat(),
             "delivery_date": body.delivery_date.isoformat() if body.delivery_date else None,
+            "delivery_time": (body.delivery_time or "").strip() or None,
             "status": body.status,
             "payment_status": body.payment_status,
             "advance_amount": body.advance_amount,
@@ -1101,7 +1134,7 @@ def add_order(body: OrderIn, user_id: str = Depends(_current_user_id)):
             "offer_id": body.offer_id,
             "offer_name": body.offer_name.strip() if body.offer_name else None,
             "notes": body.notes.strip() if body.notes else None
-        }).execute()
+        })
         rows = result.data or []
         if not rows:
             raise _auth_error("Could not save that order.")
@@ -1130,7 +1163,7 @@ def update_order(order_id: str, body: OrderIn, user_id: str = Depends(_current_u
     try:
         if body.advance_amount is not None and body.advance_amount > body.price:
             raise _auth_error("Advance amount cannot be greater than the total price.")
-        result = sb.table("orders").update({
+        result = _write_order(lambda row: sb.table("orders").update(row).eq("id", order_id).eq("user_id", user_id), {
             "customer_name": body.customer_name.strip(),
             "customer_phone": body.customer_phone.strip() if body.customer_phone else None,
             "product_type": body.product_type.strip(),
@@ -1140,6 +1173,7 @@ def update_order(order_id: str, body: OrderIn, user_id: str = Depends(_current_u
             "price": body.price,
             "order_date": body.order_date.isoformat(),
             "delivery_date": body.delivery_date.isoformat() if body.delivery_date else None,
+            "delivery_time": (body.delivery_time or "").strip() or None,
             "status": body.status,
             "payment_status": body.payment_status,
             "advance_amount": body.advance_amount,
@@ -1148,7 +1182,7 @@ def update_order(order_id: str, body: OrderIn, user_id: str = Depends(_current_u
             "offer_name": body.offer_name.strip() if body.offer_name else None,
             "notes": body.notes.strip() if body.notes else None,
             "updated_at": "now()"
-        }).eq("id", order_id).eq("user_id", user_id).execute()
+        })
         rows = result.data or []
         if not rows:
             raise _auth_error("Order not found or could not update.")
@@ -1808,7 +1842,7 @@ def auth_login(body: LoginIn):
     uname = body.email.strip().lower()
     if uname == "ajith" and body.password == "1234":
         return {
-            "access_token": "brio-admin-session",
+            "access_token": ADMIN_SESSION_TOKEN,
             "user_id": DEFAULT_USER_ID,
             "email": "ajith",
             "display_name": "Ajith (Admin)",
@@ -1821,7 +1855,7 @@ def auth_login(body: LoginIn):
         prof_res = sb.table("profiles").select("*").eq("id", DEFAULT_USER_ID).maybe_single().execute()
         prof = prof_res.data if isinstance(prof_res.data, dict) else {}
         return {
-            "access_token": "brio-admin-session",
+            "access_token": OWNER_SESSION_TOKEN,
             "user_id": DEFAULT_USER_ID,
             "email": "dhibi",
             "display_name": prof.get("display_name") or "Dhibisha",
@@ -1855,19 +1889,23 @@ def auth_login(body: LoginIn):
         raise _auth_error(f"Login failed: {exc}", 401)
 
 def _require_admin(authorization: Optional[str] = Header(default=None)) -> str:
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization.split(" ", 1)[1].strip()
-        if token == "brio-admin-session":
-            return DEFAULT_USER_ID
-        if token:
-            sb = get_supabase()
-            uid = _user_id_for_token(token)
-            if uid:
-                prof = sb.table("profiles").select("is_admin").eq("id", uid).maybe_single().execute()
-                if prof.data and prof.data.get("is_admin"):
-                    return uid
-            raise _auth_error("Admin access required.", 403)
-    return DEFAULT_USER_ID
+    token = _bearer_token(authorization)
+    if not token:
+        raise _auth_error(_LOGIN_REQUIRED, 401)
+    if token == ADMIN_SESSION_TOKEN:
+        return DEFAULT_USER_ID
+    if token == OWNER_SESSION_TOKEN:
+        raise _auth_error("Admin access required.", 403)
+    try:
+        uid = _user_id_for_token(token)
+    except Exception:
+        uid = None
+    if not uid:
+        raise _auth_error("Invalid or expired session. Please log in again.", 401)
+    prof = get_supabase().table("profiles").select("is_admin").eq("id", uid).maybe_single().execute()
+    if prof and prof.data and prof.data.get("is_admin"):
+        return uid
+    raise _auth_error("Admin access required.", 403)
 
 @app.get("/admin/bakeries")
 def list_bakeries(_admin_id: str = Depends(_require_admin)):
@@ -1980,8 +2018,86 @@ def subscribe_push(body: PushSubIn, user_id: str = Depends(_current_user_id)):
 def get_vapid_public_key():
     return {"public_key": os.getenv("VAPID_PUBLIC_KEY", "")}
 
+REMINDER_MAX_LINES = 5
+REMINDER_OVERDUE_DAYS = 14
+
+
+def _reminder_message(orders: List[dict], today: date) -> Optional[Dict[str, str]]:
+    """Build a reminder naming each open order: who it is for, what, and when it is due.
+
+    Covers overdue orders, today and tomorrow. Returns None when nothing is due.
+    """
+    from datetime import timedelta
+
+    tomorrow = today + timedelta(days=1)
+    groups: Dict[str, List[tuple]] = {"overdue": [], "today": [], "tomorrow": []}
+    for o in orders:
+        raw = (o.get("delivery_date") or "")[:10]
+        try:
+            d = date.fromisoformat(raw)
+        except ValueError:
+            continue
+        if d < today:
+            # Ignore long-forgotten orders so they don't repeat in every reminder.
+            if (today - d).days <= REMINDER_OVERDUE_DAYS:
+                groups["overdue"].append((d, o))
+        elif d == today:
+            groups["today"].append((d, o))
+        elif d == tomorrow:
+            groups["tomorrow"].append((d, o))
+
+    total = sum(len(v) for v in groups.values())
+    if total == 0:
+        return None
+
+    def describe(o: dict) -> str:
+        who = (o.get("customer_name") or "Customer").strip()
+        item = (o.get("product_name") or "Order").strip()
+        extra = ", ".join(x for x in [(o.get("flavour") or "").strip(), (o.get("quantity") or "").strip()] if x)
+        return f"{who} — {item}" + (f" ({extra})" if extra else "")
+
+    def at(o: dict) -> str:
+        m = re.match(r"^(\d{1,2}):(\d{2})", (o.get("delivery_time") or "").strip())
+        if not m:
+            return ""
+        h = int(m.group(1))
+        return f" {h % 12 or 12}:{m.group(2)} {'AM' if h < 12 else 'PM'}"
+
+    lines: List[str] = []
+    for d, o in sorted(groups["overdue"], key=lambda t: t[0]):
+        lines.append(f"⚠ Overdue since {d.strftime('%d-%m')}: {describe(o)}")
+    for _, o in sorted(groups["today"], key=lambda t: t[1].get("delivery_time") or "99"):
+        lines.append(f"Today{at(o)}: {describe(o)}")
+    for _, o in groups["tomorrow"]:
+        lines.append(f"Tomorrow ({tomorrow.strftime('%d-%m')}){at(o)}: {describe(o)}")
+    if len(lines) > REMINDER_MAX_LINES:
+        more = len(lines) - (REMINDER_MAX_LINES - 1)
+        lines = lines[: REMINDER_MAX_LINES - 1] + [f"+{more} more — open the app to see all"]
+
+    counts = []
+    if groups["overdue"]:
+        counts.append(f"{len(groups['overdue'])} overdue")
+    if groups["today"]:
+        counts.append(f"{len(groups['today'])} due today")
+    if groups["tomorrow"]:
+        counts.append(f"{len(groups['tomorrow'])} due tomorrow")
+    title = "Pending orders: " + ", ".join(counts)
+    return {"title": title, "body": "\n".join(lines)}
+
 @app.api_route("/push/send-reminders", methods=["GET", "POST"])
-def send_push_reminders():
+def send_push_reminders(
+    key: Optional[str] = None,
+    x_cron_key: Optional[str] = Header(default=None),
+):
+    # Set CRON_SECRET on the server and call /push/send-reminders?key=<secret>.
+    secret = os.getenv("CRON_SECRET", "")
+    if secret:
+        import hmac
+        given = key or x_cron_key or ""
+        if not hmac.compare_digest(given, secret):
+            raise _auth_error("Invalid or missing reminder key.", 403)
+    else:
+        logger.warning("CRON_SECRET is not set: /push/send-reminders is open to anyone.")
     import json
     from datetime import timedelta
     from pywebpush import webpush
@@ -1999,11 +2115,8 @@ def send_push_reminders():
         today = datetime.now(ZoneInfo(os.getenv("APP_TIMEZONE", "Asia/Kolkata"))).date()
     except Exception:
         today = date.today()
-    tomorrow = today + timedelta(days=1)
-    today_s, tom_s = today.isoformat(), tomorrow.isoformat()
-
     subs = sb.table("push_subscriptions").select("*").execute().data or []
-    orders = sb.table("orders").select("user_id,delivery_date,status").in_("status", ["Order Confirmed", "Pending"]).execute().data or []
+    orders = sb.table("orders").select("*").in_("status", ["Order Confirmed", "Pending"]).execute().data or []
     try:
         profiles = sb.table("profiles").select("id,notifications_enabled").execute().data or []
         disabled = {p["id"] for p in profiles if p.get("notifications_enabled") is False}
@@ -2018,15 +2131,9 @@ def send_push_reminders():
         if uid in disabled:
             continue
         u_orders = [o for o in orders if o.get("user_id") == uid]
-        due_today = sum(1 for o in u_orders if (o.get("delivery_date") or "")[:10] == today_s)
-        due_tom = sum(1 for o in u_orders if (o.get("delivery_date") or "")[:10] == tom_s)
-        if due_today == 0 and due_tom == 0:
+        msg = _reminder_message(u_orders, today)
+        if not msg:
             continue
-        parts = []
-        if due_today:
-            parts.append(f"{due_today} order(s) due today")
-        if due_tom:
-            parts.append(f"{due_tom} order(s) due tomorrow")
         try:
             webpush(
                 subscription_info={
@@ -2034,9 +2141,10 @@ def send_push_reminders():
                     "keys": {"p256dh": s["p256dh"], "auth": s["auth"]},
                 },
                 data=json.dumps({
-                    "title": "Brio Delights — Delivery Reminder",
-                    "body": " · ".join(parts),
-                    "url": "/dashboard",
+                    "title": msg["title"],
+                    "body": msg["body"],
+                    "url": "/orders",
+                    "tag": "brio-order-reminder",
                 }),
                 vapid_private_key=priv_key,
                 vapid_claims={"sub": "mailto:admin@briodelights.app"},

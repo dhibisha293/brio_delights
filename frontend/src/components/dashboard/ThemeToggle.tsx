@@ -10,6 +10,7 @@ export default function ThemeToggle() {
       return saved === "dark";
     }
     const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    root.setAttribute("data-theme", prefersDark ? "dark" : "light");
     return prefersDark;
   });
 
@@ -24,6 +25,7 @@ export default function ThemeToggle() {
       const handler = (e: MediaQueryListEvent) => {
         if (!localStorage.getItem("brio-pink-theme")) {
           setIsDark(e.matches);
+          root.setAttribute("data-theme", e.matches ? "dark" : "light");
         }
       };
       media.addEventListener("change", handler);

@@ -44,6 +44,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401 && !normalizedPath.startsWith("/auth/")) {
+    // Session missing or no longer valid: sign out and go to the login screen.
+    localStorage.removeItem("brio_token");
+    localStorage.removeItem("brio_admin_bakery_id");
+    if (!window.location.pathname.startsWith("/login")) {
+      window.location.replace("/login");
+    }
+  }
   if (!response.ok) {
     const detail = typeof data.detail === "string" ? data.detail : "Something went wrong.";
     throw new Error(detail);
@@ -283,6 +291,7 @@ export type Order = {
   price: number;
   order_date: string;
   delivery_date: string | null;
+  delivery_time?: string | null;
   status: string;
   payment_status: string;
   advance_amount: number | null;
@@ -293,6 +302,18 @@ export type Order = {
   created_at: string;
   updated_at: string;
 };
+
+/** Orders that still need work (legacy "Pending" kept for old rows). */
+export function isOpenOrder(o: Pick<Order, "status">): boolean {
+  return o.status === "Order Confirmed" || o.status === "Pending";
+}
+
+/** Whether an order's price counts as revenue: not cancelled, and not an unpaid legacy pending order. */
+export function countsAsSale(o: Pick<Order, "status" | "payment_status">): boolean {
+  if (o.status === "Cancelled") return false;
+  if (o.status === "Pending" && o.payment_status === "Not Paid") return false;
+  return true;
+}
 
 export function listOrders() {
   return request<Order[]>("/orders");

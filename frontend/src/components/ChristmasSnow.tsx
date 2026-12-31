@@ -9,8 +9,15 @@ const FLAKES = Array.from({ length: 48 }, (_, i) => ({
   opacity: 0.65 + (i % 4) * 0.1,
 }));
 
+/** Snow only during the festive season: 1 December – 6 January. */
+function isFestiveSeason(d = new Date()): boolean {
+  const m = d.getMonth();
+  return m === 11 || (m === 0 && d.getDate() <= 6);
+}
+
 export default function ChristmasSnow() {
   const flakes = useMemo(() => FLAKES, []);
+  if (!isFestiveSeason()) return null;
 
   return (
     <div className="christmas-snow" aria-hidden="true">

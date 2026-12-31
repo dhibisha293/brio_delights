@@ -42,7 +42,7 @@ export default function OrdersRing({
       </div>
 
       <div
-        className="ring"
+        className="orders-ring"
         role="img"
         aria-label={`${completedCount} of ${totalOrders} orders completed`}
       >

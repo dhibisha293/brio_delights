@@ -1,4 +1,5 @@
-import { getVapidPublicKey, subscribePush } from "./api";
+import { getVapidPublicKey, subscribePush, isOpenOrder, Order } from "./api";
+import { formatTime12h } from "./orderMessages";
 
 const ENABLED_KEY = "brio_notifications_enabled";
 
@@ -108,4 +109,61 @@ export async function enablePushNotifications(): Promise<void> {
   await showLocalNotification("Brio Delights", {
     body: "Order & delivery notifications are now active!",
   });
+}
+
+const MAX_LINES = 5;
+const OVERDUE_DAYS = 14;
+
+function localKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function ddmm(key: string): string {
+  return `${key.slice(8, 10)}-${key.slice(5, 7)}`;
+}
+
+/**
+ * Reminder naming each open order: who it is for, what, and when it is due.
+ * Same wording as the server's push reminder (backend _reminder_message).
+ */
+export function buildOrderReminder(orders: Order[], now = new Date()): { title: string; body: string } | null {
+  const today = localKey(now);
+  const tom = new Date(now);
+  tom.setDate(tom.getDate() + 1);
+  const tomorrow = localKey(tom);
+  const oldest = new Date(now);
+  oldest.setDate(oldest.getDate() - OVERDUE_DAYS);
+  const oldestKey = localKey(oldest);
+
+  const open = orders.filter(isOpenOrder);
+  const due = (o: Order) => (o.delivery_date || "").slice(0, 10);
+  const overdue = open.filter((o) => due(o) && due(o) < today && due(o) >= oldestKey).sort((a, b) => due(a).localeCompare(due(b)));
+  const dueToday = open
+    .filter((o) => due(o) === today)
+    .sort((a, b) => (a.delivery_time || "99").localeCompare(b.delivery_time || "99"));
+  const at = (o: Order) => (o.delivery_time ? ` ${formatTime12h(o.delivery_time)}` : "");
+  const dueTomorrow = open.filter((o) => due(o) === tomorrow);
+  if (overdue.length + dueToday.length + dueTomorrow.length === 0) return null;
+
+  const describe = (o: Order) => {
+    const extra = [o.flavour, o.quantity].map((x) => (x || "").trim()).filter(Boolean).join(", ");
+    return `${(o.customer_name || "Customer").trim()} — ${(o.product_name || "Order").trim()}${extra ? ` (${extra})` : ""}`;
+  };
+
+  let lines = [
+    ...overdue.map((o) => `⚠ Overdue since ${ddmm(due(o))}: ${describe(o)}`),
+    ...dueToday.map((o) => `Today${at(o)}: ${describe(o)}`),
+    ...dueTomorrow.map((o) => `Tomorrow (${ddmm(tomorrow)})${at(o)}: ${describe(o)}`),
+  ];
+  if (lines.length > MAX_LINES) {
+    const more = lines.length - (MAX_LINES - 1);
+    lines = [...lines.slice(0, MAX_LINES - 1), `+${more} more — open the app to see all`];
+  }
+
+  const counts = [
+    overdue.length ? `${overdue.length} overdue` : "",
+    dueToday.length ? `${dueToday.length} due today` : "",
+    dueTomorrow.length ? `${dueTomorrow.length} due tomorrow` : "",
+  ].filter(Boolean);
+  return { title: `Pending orders: ${counts.join(", ")}`, body: lines.join("\n") };
 }

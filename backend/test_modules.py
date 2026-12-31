@@ -2,7 +2,9 @@ from fastapi.testclient import TestClient
 from unittest.mock import MagicMock, patch
 from main import app
 
-client = TestClient(app)
+# Logged in as the main bakery (dhibi's fixed session key).
+client = TestClient(app, headers={"Authorization": "Bearer brio-owner-session"})
+anon = TestClient(app)
 
 
 def _mock_sb():
@@ -307,3 +309,80 @@ if __name__ == "__main__":
     test_recipes_manual_ingredients_and_steps()
     test_customers_fetched_from_orders()
     print("ALL_TESTS_PASSED")
+
+
+def test_requests_without_login_are_refused():
+    for path in ("/orders", "/customers", "/expenses", "/dashboard-summary", "/settings"):
+        assert anon.get(path).status_code == 401, path
+    assert anon.get("/admin/bakeries").status_code == 401
+    assert anon.delete("/admin/bakeries/some-id").status_code == 401
+
+
+def test_owner_login_cannot_use_admin_pages_or_switch_bakery():
+    r = client.get("/admin/bakeries")
+    assert r.status_code == 403
+    sb, table = _mock_sb()
+    table.execute.return_value = MagicMock(data=[])
+    with patch("main.get_supabase", return_value=sb):
+        client.get("/orders", headers={"X-Bakery-Id": "other-bakery"})
+    # Queried the main bakery, not the one in the header.
+    table.eq.assert_any_call("user_id", "a05f8c54-de06-45b1-bb9d-3230254c0d3a")
+    assert ("user_id", "other-bakery") not in [c.args for c in table.eq.call_args_list]
+
+
+def test_admin_login_can_switch_bakery():
+    sb, table = _mock_sb()
+    table.execute.return_value = MagicMock(data=[])
+    with patch("main.get_supabase", return_value=sb):
+        r = anon.get("/orders", headers={"Authorization": "Bearer brio-admin-session", "X-Bakery-Id": "other-bakery"})
+    assert r.status_code == 200
+    table.eq.assert_any_call("user_id", "other-bakery")
+
+
+def test_reminders_require_key_when_secret_set(monkeypatch):
+    monkeypatch.setenv("CRON_SECRET", "s3cret")
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", "x")
+    assert anon.get("/push/send-reminders").status_code == 403
+    assert anon.get("/push/send-reminders?key=wrong").status_code == 403
+
+
+def test_reminder_names_customer_item_and_due_day():
+    from datetime import date
+    from main import _reminder_message
+
+    today = date(2026, 12, 31)
+    orders = [
+        {"customer_name": "Priya", "product_name": "Chocolate Truffle Cake", "flavour": "Chocolate", "quantity": "1 kg", "delivery_date": "2026-12-31"},
+        {"customer_name": "Ravi", "product_name": "Brownie Box", "flavour": "", "quantity": "6 pcs", "delivery_date": "2027-01-01"},
+        {"customer_name": "Anu", "product_name": "Plum Cake", "flavour": None, "quantity": "500 g", "delivery_date": "2026-12-29"},
+        {"customer_name": "Old", "product_name": "Cupcakes", "quantity": "12", "delivery_date": "2026-10-01"},
+        {"customer_name": "Later", "product_name": "Cake", "quantity": "1 kg", "delivery_date": "2027-01-05"},
+    ]
+    msg = _reminder_message(orders, today)
+    assert msg["title"] == "Pending orders: 1 overdue, 1 due today, 1 due tomorrow"
+    assert msg["body"].splitlines() == [
+        "⚠ Overdue since 29-12: Anu — Plum Cake (500 g)",
+        "Today: Priya — Chocolate Truffle Cake (Chocolate, 1 kg)",
+        "Tomorrow (01-01): Ravi — Brownie Box (6 pcs)",
+    ]
+    assert _reminder_message([orders[4]], today) is None
+
+
+def test_order_saves_without_delivery_time_column():
+    from main import _write_order
+
+    calls = []
+
+    class Q:
+        def __init__(self, row):
+            self.row = row
+
+        def execute(self):
+            calls.append(dict(self.row))
+            if "delivery_time" in self.row:
+                raise Exception("Could not find the 'delivery_time' column of 'orders' in the schema cache")
+            return MagicMock(data=[self.row])
+
+    res = _write_order(lambda row: Q(row), {"customer_name": "Priya", "delivery_time": "16:30"})
+    assert res.data == [{"customer_name": "Priya"}]
+    assert len(calls) == 2

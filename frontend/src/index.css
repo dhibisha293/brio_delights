@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* `dark:` utilities follow the in-app theme (data-theme on <html>), which
+   index.html resolves from the saved choice or the system setting. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
   /* Remap lav-* to the pink/berry palette from the design reference */
   --font-sans: "Figtree", "Nunito", ui-sans-serif, system-ui, sans-serif;
@@ -285,6 +289,60 @@ textarea:user-invalid {
 
 input::placeholder,
 textarea::placeholder {
-  color: #ffffff !important;
+  color: var(--muted, #86485F);
   opacity: 0.85;
+}
+
+/* ─────────────────────────────────────────────
+   DARK THEME BRIDGE
+   Orders, Pantry and Recipes were built with fixed light utilities
+   (bg-white, text-lav-900, border-lav-200…). In dark mode, map those onto
+   the theme tokens from styles/brio-dashboard.css so the pages stay legible.
+───────────────────────────────────────────── */
+:root[data-theme="dark"] { color-scheme: dark; }
+
+:root[data-theme="dark"] .theme-bridge :is(
+  .bg-white, .bg-white\/80, .bg-white\/90, .bg-white\/95,
+  .focus\:bg-white:focus, .hover\:bg-white:hover
+) { background-color: var(--surface); }
+
+:root[data-theme="dark"] .theme-bridge :is(
+  .bg-lav-50, .bg-lav-50\/20, .bg-lav-50\/30, .bg-lav-50\/40, .bg-lav-50\/50,
+  .bg-lav-50\/60, .bg-lav-50\/70, .hover\:bg-lav-50:hover, .hover\:bg-lav-50\/50:hover
+) { background-color: var(--tint); }
+
+:root[data-theme="dark"] .theme-bridge :is(
+  .bg-lav-100, .hover\:bg-lav-100:hover, .bg-gray-100, .bg-slate-50, .bg-slate-100,
+  .hover\:bg-gray-200:hover
+) { background-color: var(--blush); }
+
+:root[data-theme="dark"] .theme-bridge .hover\:bg-lav-200:hover { background-color: var(--plate); }
+
+:root[data-theme="dark"] .theme-bridge :is(.from-lav-50) { --tw-gradient-from: var(--surface); }
+:root[data-theme="dark"] .theme-bridge :is(.to-lav-100) { --tw-gradient-to: var(--blush); }
+
+:root[data-theme="dark"] .theme-bridge :is(
+  .border-lav-100, .border-lav-200, .border-lav-200\/70, .border-lav-300,
+  .hover\:border-lav-300:hover
+) { border-color: var(--line); }
+:root[data-theme="dark"] .theme-bridge .divide-lav-100 > :not(:last-child) { border-color: var(--line); }
+:root[data-theme="dark"] .theme-bridge :is(.ring-lav-100, .ring-lav-200\/50) { --tw-ring-color: var(--line); }
+
+:root[data-theme="dark"] .theme-bridge :is(
+  .text-lav-900, .text-lav-800, .text-gray-900, .text-gray-700, .text-slate-700,
+  .hover\:text-lav-800:hover
+) { color: var(--ink); }
+
+:root[data-theme="dark"] .theme-bridge :is(
+  .text-lav-700, .text-lav-600, .text-lav-500, .hover\:text-lav-700:hover, .hover\:text-lav-600:hover
+) { color: var(--petal); }
+
+:root[data-theme="dark"] .theme-bridge :is(.text-gray-500, .text-gray-600, .text-slate-500) { color: var(--muted); }
+
+/* Buttons keep white text on their pink fill even inside the overrides above. */
+:root[data-theme="dark"] .theme-bridge :is(.bg-lav-600, .bg-lav-500, .bg-lav-700).text-white { color: #fff; }
+
+/* Form controls without their own background. */
+:root[data-theme="dark"] .theme-bridge :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) {
+  color: var(--ink);
 }

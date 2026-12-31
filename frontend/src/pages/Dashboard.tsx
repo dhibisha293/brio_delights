@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Order, Offer, Ingredient, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers, listIngredients, getDashboardSummary, formatDateDDMMYYYY } from "../api";
+import { Order, Offer, Ingredient, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers, listIngredients, getDashboardSummary, formatDateDDMMYYYY, countsAsSale, isOpenOrder } from "../api";
 import { lookupMenuCost, lookupMenuPrice } from "../menuPrices";
-import { notificationsEnabled, showLocalNotification } from "../notifications";
+import { buildOrderReminder, notificationsEnabled, showLocalNotification } from "../notifications";
 import {
   AwningHero,
   StatsStrip,
@@ -57,6 +57,8 @@ export default function Dashboard() {
   const [profitPeriod, setProfitPeriod] = useState<ProfitPeriod>("month");
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all");
   const [showDonatedDetails, setShowDonatedDetails] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     const applySummary = (data: {
@@ -74,26 +76,15 @@ export default function Dashboard() {
         data.ingredients.filter((ing) => ing.current_stock <= ing.minimum_stock)
       );
       if ("Notification" in window && Notification.permission === "granted" && notificationsEnabled()) {
-        const nowD = new Date();
-        const tKey = getLocalDateKey(nowD);
-        const tomD = new Date(nowD);
-        tomD.setDate(tomD.getDate() + 1);
-        const tomKey = getLocalDateKey(tomD);
+        const tKey = getLocalDateKey(new Date());
         const lastNotified = localStorage.getItem("brio_notified_date");
         if (lastNotified !== tKey) {
-          const active = data.orders.filter((o) => o.status === "Order Confirmed" || o.status === "Pending");
-          const dueToday = active.filter((o) => (o.delivery_date || "").slice(0, 10) === tKey);
-          const dueTomorrow = active.filter((o) => (o.delivery_date || "").slice(0, 10) === tomKey);
-          if (dueToday.length > 0) {
-            void showLocalNotification("Brio Delights — Due Today", {
-              body: `${dueToday.length} order(s) due for delivery today!`,
-              tag: "brio-due-today",
-            });
-          }
-          if (dueTomorrow.length > 0) {
-            void showLocalNotification("Brio Delights — Due Tomorrow", {
-              body: `${dueTomorrow.length} order(s) due tomorrow (${formatDateDDMMYYYY(tomKey)})!`,
-              tag: "brio-due-tomorrow",
+          const reminder = buildOrderReminder(data.orders);
+          if (reminder) {
+            void showLocalNotification(reminder.title, {
+              body: reminder.body,
+              tag: "brio-order-reminder",
+              data: { url: "/orders" },
             });
           }
           localStorage.setItem("brio_notified_date", tKey);
@@ -106,11 +97,13 @@ export default function Dashboard() {
       }
     };
 
+    setLoadError(null);
     getDashboardSummary()
       .then(applySummary)
       .catch(() => {
         Promise.all([
-          listOrders().catch(() => [] as Order[]),
+          // Orders are required: if they fail, keep the saved copy instead of showing an empty bakery.
+          listOrders(),
           listPantry().catch(() => [] as PantryItem[]),
           listExpenses().catch(() => [] as Expense[]),
           listOffers().catch(() => [] as Offer[]),
@@ -123,9 +116,11 @@ export default function Dashboard() {
             offers: offersData,
             ingredients: ingredientsData,
           });
+        }).catch((err) => {
+          setLoadError(err instanceof Error ? err.message : "Could not load the latest data.");
         });
       });
-  }, []);
+  }, [reloadKey]);
 
   const now = new Date();
   const todayKey = getLocalDateKey(now);
@@ -148,16 +143,16 @@ export default function Dashboard() {
   });
 
   const totalSales = filteredOrders.reduce((acc, order) => {
-    if (order.status === "Pending" && order.payment_status === "Not Paid") return acc;
+    if (!countsAsSale(order)) return acc;
     return acc + order.price;
   }, 0);
 
   const pendingOrdersList = filteredOrders
-    .filter((o) => o.status === "Order Confirmed" || o.status === "Pending")
+    .filter(isOpenOrder)
     .sort((a, b) => (a.delivery_date || "9999").localeCompare(b.delivery_date || "9999"));
   const pendingCount = pendingOrdersList.length;
-  const completedCount = filteredOrders.filter((o) => o.status === "Completed").length;
-  const totalOrders = filteredOrders.length;
+  const completedCount = filteredOrders.filter((o) => o.status === "Completed" || o.status === "Delivered").length;
+  const totalOrders = filteredOrders.filter((o) => o.status !== "Cancelled").length;
 
   const recordedExpenses = expenseItems
     .filter((item) => matchesPeriod(item.expense_date || item.created_at))
@@ -185,6 +180,19 @@ export default function Dashboard() {
   const profit = Math.max(0, totalSales - expenses);
 
   return (
+    <>
+    {loadError && (
+      <div className="load-note" role="alert">
+        <p>
+          <b>Couldn't load the latest data.</b>{" "}
+          {orders.length > 0 ? "Showing what was saved on this device. " : ""}
+          {loadError}
+        </p>
+        <button type="button" className="ghost" onClick={() => setReloadKey((k) => k + 1)}>
+          Retry
+        </button>
+      </div>
+    )}
     <div className="board">
       <div className="col">
         <section>
@@ -415,5 +423,6 @@ export default function Dashboard() {
 
       <CakeChart orders={filteredOrders} />
     </div>
+    </>
   );
 }

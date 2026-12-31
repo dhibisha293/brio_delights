@@ -12,8 +12,9 @@ import {
   DollarSign,
   Package,
 } from "lucide-react";
-import { Order, Offer, listOrders, addOrder, updateOrder, deleteOrder, addExpense, listExpenses, updateExpense, deleteExpense, listOffers, formatDateDDMMYYYY } from "../api";
+import { Order, Offer, listOrders, addOrder, updateOrder, deleteOrder, addExpense, listExpenses, updateExpense, deleteExpense, listOffers, countsAsSale, isOpenOrder } from "../api";
 import { lookupMenuPrice, lookupMenuCost } from "../menuPrices";
+import { buildConfirmationMessage, buildStatusMessage, formatDelivery } from "../orderMessages";
 
 const CAKE_FLAVOURS = [
   "Vanilla", "Black Forest", "White Forest", "Chocolate", "Red Velvet",
@@ -193,7 +194,7 @@ export default function Orders() {
         price: order.price.toString(),
         order_date: order.order_date,
         delivery_date: order.delivery_date || "",
-        delivery_time: "",
+        delivery_time: order.delivery_time || "",
         status: order.status,
         payment_status: order.payment_status,
         advance_amount: order.advance_amount ? order.advance_amount.toString() : "",
@@ -244,6 +245,7 @@ export default function Orders() {
         price: parseFloat(formData.price),
         order_date: formData.order_date,
         delivery_date: formData.delivery_date || null,
+        delivery_time: formData.delivery_time || null,
         status: formData.status,
         payment_status: formData.payment_status,
         advance_amount: formData.advance_amount ? parseFloat(formData.advance_amount) : null,
@@ -280,51 +282,7 @@ export default function Orders() {
             }).catch(() => {});
           }
         }
-        const activeBakery = (() => {
-          try {
-            return JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}").bakery_name || "Brio Delights";
-          } catch {
-            return "Brio Delights";
-          }
-        })();
-        const adv = payload.advance_amount ?? 0;
-        const bal = Math.max(0, payload.price - adv);
-        let msgLines: (string | null)[];
-        if (payload.status === "Delivered" && payload.payment_status !== "Paid") {
-          msgLines = [
-            `Thank you for ordering from *${activeBakery}*, ${payload.customer_name}!`,
-            `Your order (${payload.product_name} · ${payload.quantity}) has been *Delivered*.`,
-            `Your payment is still pending — please pay the balance of *₹${bal.toLocaleString("en-IN")}* at your convenience. Thank you!`,
-          ];
-        } else if (payload.status === "Delivered" && payload.payment_status === "Paid") {
-          msgLines = [
-            `Thank you so much for ordering from *${activeBakery}*, ${payload.customer_name}! 🎂`,
-            `Your order (${payload.product_name} · ${payload.quantity}) has been *Delivered* and payment (*₹${payload.price.toLocaleString("en-IN")}*) is complete.`,
-            `We hope you love every bite and look forward to serving you again!`,
-          ];
-        } else if (payload.status === "Order Confirmed") {
-          msgLines = [
-            `Hello ${payload.customer_name}! ✅`,
-            `Your order (${payload.product_name} · ${payload.quantity}) is *Order Confirmed* in *${activeBakery}*.`,
-            `Thank you for your order! ${payload.delivery_date ? `Your order will be completed on *${formatDateDDMMYYYY(payload.delivery_date)}*.` : "Your order will be completed as soon as possible."}`,
-          ];
-        } else if (payload.status === "Completed") {
-          msgLines = [
-            `Hello ${payload.customer_name}! ✨`,
-            `Your order (${payload.product_name} · ${payload.quantity}) is *Completed* at *${activeBakery}*!`,
-            `Please come and pick up your order. Thank you! ${payload.payment_status !== "Paid" ? `Balance due: *₹${bal.toLocaleString("en-IN")}*.` : ""} 🎂`,
-          ];
-        } else {
-          msgLines = [
-            `*${activeBakery} — Order Update*`,
-            `Customer: ${payload.customer_name}`,
-            `Item: ${payload.product_name} (${payload.quantity})`,
-            `Total: ₹${payload.price.toLocaleString("en-IN")}`,
-            payload.payment_status !== "Paid" ? `Balance Due: ₹${bal.toLocaleString("en-IN")}` : `Payment: Paid`,
-            `Status: ${payload.status}`,
-          ];
-        }
-        const text = msgLines.filter(Boolean).join("\n");
+        const text = buildStatusMessage(payload);
         dispatchOrderMessage(text, payload.customer_phone);
       } else {
         const itemsToSave = [
@@ -363,33 +321,15 @@ export default function Orders() {
         setQueuedItems([]);
 
         {
-          const activeBakery = (() => {
-            try {
-              return JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}").bakery_name || "Brio Delights";
-            } catch {
-              return "Brio Delights";
-            }
-          })();
-          const adv = payload.advance_amount ?? 0;
-          const totalSum = itemsToSave.reduce((acc, it) => acc + (parseFloat(it.price) || 0), 0);
-          const bal = Math.max(0, totalSum - adv);
-          const itemNames = itemsToSave
-            .map((it) => `${it.product_name || payload.product_name}${it.flavour ? ` - ${it.flavour}` : ""} (${it.quantity})`)
-            .join(", ");
-          const deliveryStr = payload.delivery_date
-            ? `${formatDateDDMMYYYY(payload.delivery_date)}${formData.delivery_time ? ` at ${formData.delivery_time}` : ""}`
-            : null;
-          const lines = [
-            `Hello ${payload.customer_name}! ✅`,
-            `Your order is *${payload.status}* in *${activeBakery}*.`,
-            `Items: ${itemNames}`,
-            `Order Date: ${formatDateDDMMYYYY(payload.order_date)}`,
-            deliveryStr ? `Delivery: ${deliveryStr}` : null,
-            `Total: ₹${totalSum.toLocaleString("en-IN")}`,
-            adv > 0 ? `Advance Paid: ₹${adv.toLocaleString("en-IN")}` : `Advance: Not Paid`,
-            payload.payment_status !== "Paid" ? `Balance Due: ₹${bal.toLocaleString("en-IN")}` : `Payment: Paid`,
-            `Thank you for your order! ${payload.delivery_date ? `Your order will be completed on *${formatDateDDMMYYYY(payload.delivery_date)}*.` : "Your order will be completed as soon as possible."}`,
-          ].filter(Boolean).join("\n");
+          const lines = buildConfirmationMessage(
+            payload,
+            itemsToSave.map((it) => ({
+              product_name: it.product_name || payload.product_name,
+              flavour: it.flavour || null,
+              quantity: it.quantity,
+              price: parseFloat(it.price) || 0,
+            }))
+          );
           dispatchOrderMessage(lines, payload.customer_phone);
         }
       }
@@ -439,10 +379,10 @@ export default function Orders() {
   }, [orders, search, statusFilter]);
 
   const totalSales = orders.reduce((acc, o) => {
-    if (o.status === "Pending" && o.payment_status === "Not Paid") return acc;
+    if (!countsAsSale(o)) return acc;
     return acc + o.price;
   }, 0);
-  const pendingOrders = orders.filter((o) => o.status === "Pending").length;
+  const pendingOrders = orders.filter(isOpenOrder).length;
   const completedOrders = orders.filter((o) => o.status === "Completed").length;
 
   const getStatusColor = (status: string) => {
@@ -456,7 +396,7 @@ export default function Orders() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 pb-16">
+    <div className="theme-bridge mx-auto max-w-6xl space-y-8 pb-16">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-lav-900">Orders</h1>
@@ -542,6 +482,7 @@ export default function Orders() {
               <option value="Order Confirmed">Order Confirmed</option>
               <option value="Completed">Completed</option>
               <option value="Delivered">Delivered</option>
+              <option value="Cancelled">Cancelled</option>
             </select>
           </div>
         </div>
@@ -1253,7 +1194,7 @@ export default function Orders() {
                 </div>
                 <div>
                   <p className="text-xs font-medium text-lav-500 uppercase tracking-wider">Delivery Date</p>
-                  <p className="mt-1 font-medium text-lav-900">{selectedOrder.delivery_date ? new Date(selectedOrder.delivery_date).toLocaleDateString() : "Not set"}</p>
+                  <p className="mt-1 font-medium text-lav-900">{formatDelivery(selectedOrder.delivery_date, selectedOrder.delivery_time) || "Not set"}</p>
                 </div>
               </div>
 
@@ -1300,31 +1241,6 @@ export default function Orders() {
             </div>
 
             <div className="border-t border-lav-100 bg-lav-50/50 px-6 py-4 flex flex-wrap justify-end gap-3 rounded-b-3xl">
-              <button
-                onClick={() => {
-                  const digits = (selectedOrder.customer_phone || "").replace(/\D/g, "");
-                  const phone = digits.length === 10 ? `91${digits}` : digits;
-                  const adv = selectedOrder.advance_amount ?? 0;
-                  const bal = Math.max(0, selectedOrder.price - adv);
-                  const lines = [
-                    `*Brio Delights — Order Summary*`,
-                    `Customer: ${selectedOrder.customer_name}`,
-                    `Item: ${selectedOrder.product_name}${selectedOrder.flavour ? ` (${selectedOrder.flavour})` : ""}`,
-                    `Quantity: ${selectedOrder.quantity}`,
-                    `Total: ₹${selectedOrder.price.toLocaleString("en-IN")}`,
-                    adv > 0 ? `Advance Paid: ₹${adv.toLocaleString("en-IN")}` : null,
-                    selectedOrder.payment_status !== "Paid" ? `Balance Due: ₹${bal.toLocaleString("en-IN")}` : `Payment: Paid`,
-                    selectedOrder.delivery_date ? `Delivery: ${selectedOrder.delivery_date}` : null,
-                  ].filter(Boolean).join("\n");
-                  const url = phone
-                    ? `https://wa.me/${phone}?text=${encodeURIComponent(lines)}`
-                    : `https://wa.me/?text=${encodeURIComponent(lines)}`;
-                  window.open(url, "_blank", "noopener,noreferrer");
-                }}
-                className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-emerald-700"
-              >
-                Send on WhatsApp
-              </button>
               <button
                 onClick={() => {
                   setIsDetailsOpen(false);

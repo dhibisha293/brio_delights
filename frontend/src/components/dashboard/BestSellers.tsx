@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Order } from "../../api";
+import { Order, countsAsSale } from "../../api";
 
 interface BestSellersProps {
   orders: Order[];
@@ -26,7 +26,7 @@ export default function BestSellers({ orders }: BestSellersProps) {
   const topProducts = useMemo(() => {
     // Filter this month's valid sales
     const thisMonthOrders = orders.filter((o) => {
-      if (o.status === "Pending" && o.payment_status === "Not Paid") return false;
+      if (!countsAsSale(o)) return false;
       const d = new Date(o.order_date);
       return d.getMonth() === currentMonthIdx && d.getFullYear() === currentYear;
     });
@@ -35,7 +35,7 @@ export default function BestSellers({ orders }: BestSellersProps) {
     const targetOrders = thisMonthOrders.length > 0 ? thisMonthOrders : orders;
 
     const grouped = targetOrders.reduce((acc, order) => {
-      if (order.status === "Pending" && order.payment_status === "Not Paid") return acc;
+      if (!countsAsSale(order)) return acc;
       const name = order.product_name || "Unknown Product";
       if (!acc[name]) {
         acc[name] = { name, sales: 0, type: order.product_type };

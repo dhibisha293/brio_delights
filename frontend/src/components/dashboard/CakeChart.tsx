@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { Order } from "../../api";
+import { Order, countsAsSale } from "../../api";
 
 interface CakeChartProps {
   orders: Order[];
@@ -24,7 +24,7 @@ export default function CakeChart({ orders }: CakeChartProps) {
 
   const { months, totalSales, maxSales } = useMemo(() => {
     const grouped = orders.reduce((acc, order) => {
-      if (order.status === "Pending" && order.payment_status === "Not Paid") return acc;
+      if (!countsAsSale(order)) return acc;
       const d = new Date(order.order_date);
       const year = d.getFullYear();
       const monthNum = d.getMonth();

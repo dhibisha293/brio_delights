@@ -376,3 +376,9 @@ alter table public.push_subscriptions enable row level security;
 drop policy if exists "push_sub_backend_all" on public.push_subscriptions;
 create policy "push_sub_backend_all" on public.push_subscriptions for all using (true) with check (true);
 notify pgrst, 'reload schema';
+
+-- --------------------------------------------------------
+-- ORDER DELIVERY TIME (optional "HH:MM")
+-- --------------------------------------------------------
+alter table public.orders add column if not exists delivery_time text;
+notify pgrst, 'reload schema';
