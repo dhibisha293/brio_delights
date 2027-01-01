@@ -303,6 +303,39 @@ export type Order = {
   updated_at: string;
 };
 
+/** Device cache key for the bakery being viewed, so one bakery's data never shows for another. */
+export function bakeryCacheKey(base: string): string {
+  let id = localStorage.getItem("brio_admin_bakery_id") || "";
+  if (!id) {
+    try {
+      id = JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}").user_id || "";
+    } catch {
+      id = "";
+    }
+  }
+  return `${base}:${id || "me"}`;
+}
+
+/** Remove every bakery's saved dashboard and order lists from this device (login/logout). */
+export function clearDataCaches(): void {
+  const prefixes = ["brio_dashboard_cache_v1", "brio_orders_cache_v1"];
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const k = localStorage.key(i);
+    if (k && prefixes.some((p) => k === p || k.startsWith(`${p}:`))) localStorage.removeItem(k);
+  }
+}
+
+/** "₹60,630" / "₹1,234.50": Indian digit grouping, decimals only when needed. */
+export function formatINR(n: number): string {
+  return `₹${(Number.isFinite(n) ? n : 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
+
+/** Title of the expense the Orders page records for an order's making cost. */
+export function orderExpenseTitle(o: { product_name: string; flavour?: string | null; quantity: string }): string {
+  const parts = [o.flavour, o.quantity].filter(Boolean).join(" · ");
+  return `Order: ${o.product_name}${parts ? ` (${parts})` : ""}`;
+}
+
 /** Orders that still need work (legacy "Pending" kept for old rows). */
 export function isOpenOrder(o: Pick<Order, "status">): boolean {
   return o.status === "Order Confirmed" || o.status === "Pending";

@@ -15,129 +15,82 @@ interface MonthData {
 
 const DRIPS = [10, 22, 14, 26, 12, 20, 16, 28, 12, 22, 15, 24, 11, 20];
 const SPR_COLS = ["#FFF7EC", "#FFB3C7", "#3DB88C", "#FFB482"];
+const MAX_TIERS = 6;
 
 export default function CakeChart({ orders }: CakeChartProps) {
   const [activeNote, setActiveNote] = useState<string | null>(null);
 
   const defaultNote =
-    "Each tier is one month. Tap or hover a tier to see its share of your sales.";
+    "Each tier is one month (up to the last 6). Tap or hover a tier to see its share of your sales.";
 
   const { months, totalSales, maxSales } = useMemo(() => {
-    const grouped = orders.reduce((acc, order) => {
-      if (!countsAsSale(order)) return acc;
-      const d = new Date(order.order_date);
-      const year = d.getFullYear();
-      const monthNum = d.getMonth();
-      const key = `${year}-${String(monthNum + 1).padStart(2, "0")}`;
-      const label = d.toLocaleString("en-IN", { month: "short", year: "numeric" });
-      const shortLabel = d.toLocaleString("en-IN", { month: "short" });
+    const monthLabel = (key: string, opts: Intl.DateTimeFormatOptions) => {
+      const [y, m] = key.split("-").map(Number);
+      return new Date(y, m - 1, 1).toLocaleString("en-IN", opts);
+    };
 
-      if (!acc[key]) {
-        acc[key] = {
-          key,
-          label,
-          shortLabel,
-          sales: 0,
-          isCurrentMonth: false,
-        };
-      }
-      acc[key].sales += order.price;
-      return acc;
-    }, {} as Record<string, MonthData>);
-
-    const now = new Date();
-    const currentKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-
-    // Ensure at least current month is represented if nothing exists
-    if (!grouped[currentKey]) {
-      const curLabel = now.toLocaleString("en-IN", { month: "short", year: "numeric" });
-      const curShort = now.toLocaleString("en-IN", { month: "short" });
-      grouped[currentKey] = {
-        key: currentKey,
-        label: curLabel,
-        shortLabel: curShort,
-        sales: 0,
-        isCurrentMonth: true,
-      };
-    } else {
-      grouped[currentKey].isCurrentMonth = true;
+    // Sales per calendar month (keyed from the date string, so time zones can't shift it).
+    const salesByKey = new Map<string, number>();
+    for (const order of orders) {
+      if (!countsAsSale(order)) continue;
+      const key = (order.order_date || "").slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(key)) continue;
+      salesByKey.set(key, (salesByKey.get(key) ?? 0) + order.price);
     }
 
-    // Sort chronologically and take latest 2-3 months
-    const sorted = Object.values(grouped).sort((a, b) => a.key.localeCompare(b.key));
-    const latest = sorted.slice(-3); // latest 2 or 3 months
+    // The last MAX_TIERS calendar months up to this one, starting no earlier than the first sale.
+    const now = new Date();
+    const keys: string[] = [];
+    for (let i = MAX_TIERS - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      keys.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+    }
+    const firstSale = [...salesByKey.keys()].sort()[0];
+    const currentKey = keys[keys.length - 1];
+    const shown = keys.filter((k) => k === currentKey || (firstSale !== undefined && k >= firstSale));
+
+    const latest: MonthData[] = shown.map((key) => ({
+      key,
+      label: monthLabel(key, { month: "short", year: "numeric" }),
+      shortLabel: monthLabel(key, { month: "short" }),
+      sales: salesByKey.get(key) ?? 0,
+      isCurrentMonth: key === currentKey,
+    }));
 
     const total = latest.reduce((sum, m) => sum + m.sales, 0) || 1;
     const max = Math.max(...latest.map((m) => m.sales), 1);
-
     return { months: latest, totalSales: total, maxSales: max };
   }, [orders]);
 
   const W = 260;
   const cx = 150;
 
-  // Layout geometries based on number of tiers (1, 2, or 3)
+  // Stack tiers from the plate (y=290) up to y=70, leaving room for the cherry.
+  // Lower tiers are a little taller; colours alternate so neighbours stay distinct.
   const tierConfigs = useMemo(() => {
     const count = months.length;
-    if (count === 1) {
-      return [
-        {
-          cls: "t1",
-          y: 160,
-          hgt: 130,
-          fill: "var(--hero)",
-          textFill: "#FFFFFF",
-          amtSize: 24,
-        },
-      ];
-    }
-    if (count === 2) {
-      return [
-        {
-          cls: "t1",
-          y: 190,
-          hgt: 100,
-          fill: "var(--hero-alt)",
-          textFill: "#FFFFFF",
-          amtSize: 24,
-        },
-        {
-          cls: "t2",
-          y: 110,
-          hgt: 80,
-          fill: "var(--petal)",
-          textFill: "#4A0D26",
-          amtSize: 18,
-        },
-      ];
-    }
-    // 3 tiers
-    return [
-      {
-        cls: "t1",
-        y: 210,
-        hgt: 80,
-        fill: "var(--hero)",
-        textFill: "#FFFFFF",
-        amtSize: 20,
-      },
-      {
-        cls: "t2",
-        y: 145,
-        hgt: 65,
-        fill: "var(--hero-alt)",
-        textFill: "#FFFFFF",
-        amtSize: 18,
-      },
-      {
-        cls: "t3",
-        y: 90,
-        hgt: 55,
-        fill: "var(--petal)",
-        textFill: "#4A0D26",
-        amtSize: 16,
-      },
+    const top = 70;
+    const bottom = 290;
+    const weights = Array.from({ length: count }, (_, i) => 1 + (count - 1 - i) * 0.18);
+    const sum = weights.reduce((a, b) => a + b, 0);
+    const palette = [
+      { fill: "var(--hero)", textFill: "#FFFFFF" },
+      { fill: "var(--hero-alt)", textFill: "#FFFFFF" },
+      { fill: "var(--petal)", textFill: "#4A0D26" },
     ];
+    let y = bottom;
+    return weights.map((wgt, i) => {
+      const hgt = Math.round(((bottom - top) * wgt) / sum);
+      y -= hgt;
+      const colour = palette[i % palette.length];
+      return {
+        cls: `t${i + 1}`,
+        y,
+        hgt,
+        ...colour,
+        amtSize: hgt >= 80 ? 22 : hgt >= 64 ? 17 : 13,
+      };
+    });
   }, [months.length]);
 
   const topTierY = tierConfigs[tierConfigs.length - 1]?.y ?? 110;
@@ -192,6 +145,15 @@ export default function CakeChart({ orders }: CakeChartProps) {
             const w = Math.max(70, Math.round(W * (m.sales / maxSales)));
             const x = cx - w / 2;
             const nDrips = Math.max(4, Math.round(w / 16));
+            // Text layout: two lines (month, amount) on tall tiers, one line on short ones.
+            const twoLine = cfg.hgt >= 64;
+            const big = cfg.hgt >= 80;
+            const labelY = cfg.y + cfg.hgt - (big ? 44 : 30);
+            const amountY = cfg.y + cfg.hgt - (twoLine ? (big ? 16 : 11) : 9);
+            const textTop = twoLine ? labelY - (big ? 14 : 12) * 0.8 : amountY - cfg.amtSize * 0.8;
+            // Frosting must end just above the text so it never covers it.
+            const ribbon = cfg.hgt < 50 ? 8 : 12;
+            const dripRoom = Math.max(3, textTop - 3 - (cfg.y + ribbon / 2));
             const step = w / nDrips;
             const labelStr = `${m.label}, ${Math.round(m.sales).toLocaleString(
               "en-IN"
@@ -230,21 +192,21 @@ export default function CakeChart({ orders }: CakeChartProps) {
                   x={x}
                   y={cfg.y}
                   width={w}
-                  height={12}
-                  rx={6}
+                  height={ribbon}
+                  rx={ribbon / 2}
                   fill="var(--frost)"
                 />
 
                 {/* Frosting drips */}
                 {Array.from({ length: nDrips }).map((_, i) => {
-                  const dh = DRIPS[i % DRIPS.length] * 0.8;
+                  const len = Math.min(12 + DRIPS[i % DRIPS.length] * 0.8, dripRoom);
                   return (
                     <rect
                       key={i}
                       x={x + i * step + step * 0.2}
-                      y={cfg.y + 6}
+                      y={cfg.y + ribbon / 2}
                       width={step * 0.6}
-                      height={12 + dh}
+                      height={len}
                       rx={step * 0.3}
                       fill="var(--frost)"
                     />
@@ -252,7 +214,7 @@ export default function CakeChart({ orders }: CakeChartProps) {
                 })}
 
                 {/* Sprinkles on taller tier */}
-                {cfg.hgt > 75 &&
+                {cfg.hgt >= 80 &&
                   tierSprinkles.map((sp, k) => (
                     <rect
                       key={k}
@@ -266,28 +228,39 @@ export default function CakeChart({ orders }: CakeChartProps) {
                     />
                   ))}
 
-                {/* Month text label */}
-                <text
-                  x={cx}
-                  y={cfg.y + cfg.hgt - (cfg.hgt > 75 ? 46 : 30)}
-                  textAnchor="middle"
-                  fontSize={cfg.hgt > 75 ? 14 : 12}
-                  fill={cfg.textFill}
-                  opacity={0.92}
-                >
-                  {cfg.hgt > 75 ? m.label : m.shortLabel}
-                </text>
-
-                {/* Month amount */}
-                <text
-                  x={cx}
-                  y={cfg.y + cfg.hgt - (cfg.hgt > 75 ? 18 : 12)}
-                  textAnchor="middle"
-                  fontSize={cfg.amtSize}
-                  fill={cfg.textFill}
-                >
-                  ₹{Math.round(m.sales).toLocaleString("en-IN")}
-                </text>
+                {twoLine ? (
+                  <>
+                    <text
+                      x={cx}
+                      y={labelY}
+                      textAnchor="middle"
+                      fontSize={big ? 14 : 12}
+                      fill={cfg.textFill}
+                      opacity={0.92}
+                    >
+                      {big ? m.label : m.shortLabel}
+                    </text>
+                    <text
+                      x={cx}
+                      y={amountY}
+                      textAnchor="middle"
+                      fontSize={cfg.amtSize}
+                      fill={cfg.textFill}
+                    >
+                      ₹{Math.round(m.sales).toLocaleString("en-IN")}
+                    </text>
+                  </>
+                ) : (
+                  <text
+                    x={cx}
+                    y={amountY}
+                    textAnchor="middle"
+                    fontSize={cfg.amtSize}
+                    fill={cfg.textFill}
+                  >
+                    {m.shortLabel} · ₹{Math.round(m.sales).toLocaleString("en-IN")}
+                  </text>
+                )}
               </g>
             );
           })}

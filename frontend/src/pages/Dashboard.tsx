@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import { Order, Offer, Ingredient, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers, listIngredients, getDashboardSummary, formatDateDDMMYYYY, countsAsSale, isOpenOrder } from "../api";
+import { Link, useNavigate } from "react-router-dom";
+import { Order, Offer, Ingredient, listOrders, listPantry, PantryItem, listExpenses, Expense, listOffers, listIngredients, getDashboardSummary, formatDateDDMMYYYY, countsAsSale, isOpenOrder, formatINR, orderExpenseTitle, bakeryCacheKey } from "../api";
 import { lookupMenuCost, lookupMenuPrice } from "../menuPrices";
 import { buildOrderReminder, notificationsEnabled, showLocalNotification } from "../notifications";
 import {
@@ -37,7 +37,7 @@ const DASHBOARD_CACHE_KEY = "brio_dashboard_cache_v1";
 
 function readDashboardCache() {
   try {
-    const raw = localStorage.getItem(DASHBOARD_CACHE_KEY);
+    const raw = localStorage.getItem(bakeryCacheKey(DASHBOARD_CACHE_KEY));
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -48,7 +48,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const cached = readDashboardCache();
   const [orders, setOrders] = useState<Order[]>(cached?.orders ?? []);
-  const [pantryItems, setPantryItems] = useState<PantryItem[]>(cached?.pantry ?? []);
+  const [, setPantryItems] = useState<PantryItem[]>(cached?.pantry ?? []);
   const [expenseItems, setExpenseItems] = useState<Expense[]>(cached?.expenses ?? []);
   const [offers, setOffers] = useState<Offer[]>(cached?.offers ?? []);
   const [lowStockItems, setLowStockItems] = useState<Ingredient[]>(
@@ -91,7 +91,7 @@ export default function Dashboard() {
         }
       }
       try {
-        localStorage.setItem(DASHBOARD_CACHE_KEY, JSON.stringify(data));
+        localStorage.setItem(bakeryCacheKey(DASHBOARD_CACHE_KEY), JSON.stringify(data));
       } catch {
         // ignore quota errors
       }
@@ -133,14 +133,16 @@ export default function Dashboard() {
     return profitPeriod === "today" ? key === todayKey : key.startsWith(monthKey);
   };
 
-  const filteredOrders = orders.filter((order) => {
-    if (!matchesPeriod(order.order_date || order.created_at)) return false;
+  const matchesChannel = (order: Order) => {
     if (channelFilter === "direct") return !order.shop_name;
     if (channelFilter === "shop") return Boolean(order.shop_name);
     if (channelFilter === "offers") return Boolean(order.offer_id || order.offer_name);
     if (channelFilter === "donated") return getDonatedAmount(order) > 0;
     return true;
-  });
+  };
+  // The cake chart shows one tier per month, so it gets every period for the chosen channel.
+  const channelOrders = orders.filter(matchesChannel);
+  const filteredOrders = channelOrders.filter((order) => matchesPeriod(order.order_date || order.created_at));
 
   const totalSales = filteredOrders.reduce((acc, order) => {
     if (!countsAsSale(order)) return acc;
@@ -158,26 +160,68 @@ export default function Dashboard() {
     .filter((item) => matchesPeriod(item.expense_date || item.created_at))
     .reduce((acc, item) => acc + (item.amount || 0), 0);
 
+  // For one channel, use the making-cost expense the Orders page recorded for each of
+  // its orders (same title and date); fall back to the menu estimate only when none exists.
+  const orderExpensePool = new Map<string, number[]>();
+  for (const e of expenseItems) {
+    const key = `${e.title}|${(e.expense_date || "").slice(0, 10)}`;
+    const list = orderExpensePool.get(key);
+    if (list) list.push(e.amount || 0);
+    else orderExpensePool.set(key, [e.amount || 0]);
+  }
   const channelOrderExpenses = filteredOrders.reduce((acc, order) => {
-    const cost = lookupMenuCost(
-      order.product_type,
-      order.product_name,
-      order.flavour || "",
-      order.quantity
-    );
+    if (order.status === "Cancelled") return acc;
+    const recorded = orderExpensePool.get(`${orderExpenseTitle(order)}|${(order.order_date || "").slice(0, 10)}`);
+    if (recorded && recorded.length > 0) return acc + (recorded.shift() ?? 0);
+    const cost = lookupMenuCost(order.product_type, order.product_name, order.flavour || "", order.quantity);
     return acc + (cost ?? 0);
   }, 0);
 
-  const pantryExpenses = pantryItems.reduce((acc, item) => acc + (item.cost || 0), 0);
-  const expenses =
-    channelFilter !== "all"
-      ? channelOrderExpenses
-      : recordedExpenses > 0
-        ? recordedExpenses
-        : profitPeriod === "today"
-          ? 0
-          : pantryExpenses;
+  // "All" = every expense recorded for the period (the same figure as the Expenses page).
+  const expenses = channelFilter !== "all" ? channelOrderExpenses : recordedExpenses;
   const profit = Math.max(0, totalSales - expenses);
+
+  // Offers & combo boxes: sales and profit per offer in this view, including orders
+  // whose offer has since been deleted. Combo cost counts boxes ("2 Boxes" = 2).
+  const boxesIn = (qty: string) => {
+    const n = parseFloat((qty || "").replace(/[^0-9.]/g, " ").trim().split(/\s+/)[0]);
+    return Number.isFinite(n) && n > 0 ? n : 1;
+  };
+  const offerSales = filteredOrders.filter((o) => (o.offer_id || o.offer_name) && countsAsSale(o));
+  const claimed = new Set<string>();
+  const offerRows = offers.map((offer) => {
+    const matched = offerSales.filter((o) => o.offer_id === offer.id || (!o.offer_id && o.offer_name === offer.name));
+    matched.forEach((o) => claimed.add(o.id));
+    const sales = matched.reduce((acc, o) => acc + o.price, 0);
+    const ended = Boolean(offer.end_date && offer.end_date.slice(0, 10) < todayKey);
+    return {
+      key: offer.id,
+      name: offer.name,
+      count: matched.length,
+      sales,
+      state: ended ? "Ended" : offer.is_active ? "Active" : "Paused",
+      profit:
+        offer.offer_type === "combo"
+          ? Math.max(0, sales - matched.reduce((acc, o) => acc + boxesIn(o.quantity) * offer.combo_cost, 0))
+          : null,
+    };
+  });
+  const orphans = new Map<string, Order[]>();
+  for (const o of offerSales) {
+    if (claimed.has(o.id)) continue;
+    const name = o.offer_name || "Deleted offer";
+    orphans.set(name, [...(orphans.get(name) ?? []), o]);
+  }
+  for (const [name, list] of orphans) {
+    offerRows.push({
+      key: `deleted-${name}`,
+      name,
+      count: list.length,
+      sales: list.reduce((acc, o) => acc + o.price, 0),
+      state: "Offer deleted",
+      profit: null,
+    });
+  }
 
   return (
     <>
@@ -225,9 +269,9 @@ export default function Dashboard() {
                   Confirmed &amp; pending orders — sorted by delivery date
                 </p>
               </div>
-              <a href="/orders" style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--hero)", textDecoration: "none" }}>
+              <Link to="/orders" style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--accent-ink)", textDecoration: "none" }}>
                 View all →
-              </a>
+              </Link>
             </div>
             <div style={{ display: "grid", gap: "8px" }}>
               {pendingOrdersList.slice(0, 5).map((o) => (
@@ -251,7 +295,7 @@ export default function Dashboard() {
                       {o.delivery_date ? ` · Due ${formatDateDDMMYYYY(o.delivery_date)}` : ""}
                     </div>
                   </div>
-                  <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "var(--hero)" }}>
+                  <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "var(--accent-ink)" }}>
                     ₹{o.price.toLocaleString("en-IN")}
                   </div>
                 </div>
@@ -285,7 +329,7 @@ export default function Dashboard() {
                     {donatedOrders.length} family &amp; friends order{donatedOrders.length === 1 ? "" : "s"} · {showDonatedDetails ? "Click to hide" : "Click to see who"}
                   </p>
                 </div>
-                <div style={{ fontFamily: "var(--serif)", fontSize: "1.5rem", fontWeight: 700, color: "var(--hero)" }}>
+                <div style={{ fontFamily: "var(--serif)", fontSize: "1.5rem", fontWeight: 700, color: "var(--accent-ink)" }}>
                   ₹{totalDonated.toLocaleString("en-IN")}
                 </div>
               </div>
@@ -323,7 +367,7 @@ export default function Dashboard() {
                           <div style={{ fontWeight: 700, fontSize: "0.88rem", color: "var(--ink)" }}>
                             ₹{standard.toLocaleString("en-IN")} / ₹{o.price.toLocaleString("en-IN")}
                           </div>
-                          <div style={{ fontWeight: 700, fontSize: "0.78rem", color: "var(--hero)" }}>
+                          <div style={{ fontWeight: 700, fontSize: "0.78rem", color: "var(--accent-ink)" }}>
                             -₹{donated.toLocaleString("en-IN")}
                           </div>
                         </div>
@@ -347,15 +391,15 @@ export default function Dashboard() {
                   {lowStockItems.slice(0, 4).map((i) => `${i.name} (${i.current_stock} ${i.unit})`).join(" · ")}
                 </div>
               </div>
-              <a href="/pantry" style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--hero)", textDecoration: "none", whiteSpace: "nowrap" }}>
+              <Link to="/pantry" style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--accent-ink)", textDecoration: "none", whiteSpace: "nowrap" }}>
                 Restock →
-              </a>
+              </Link>
             </div>
           </div>
         )}
 
         <div className="lower">
-          <BestSellers orders={filteredOrders} />
+          <BestSellers orders={filteredOrders} period={profitPeriod} />
           <OrdersRing
             totalOrders={totalOrders}
             completedCount={completedCount}
@@ -363,7 +407,7 @@ export default function Dashboard() {
           />
         </div>
 
-        {offers.length > 0 && (
+        {offerRows.length > 0 && (
           <div className="card" style={{ padding: "18px 20px", marginTop: "18px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
               <div>
@@ -376,16 +420,10 @@ export default function Dashboard() {
               </div>
             </div>
             <div style={{ display: "grid", gap: "10px" }}>
-              {offers.map((offer) => {
-                const matched = filteredOrders.filter(
-                  (o) => o.offer_id === offer.id || (o.offer_name && o.offer_name === offer.name)
-                );
-                const sales = matched.reduce((acc, o) => acc + o.price, 0);
-                const estCost = offer.offer_type === "combo" ? matched.length * offer.combo_cost : 0;
-                const offerProfit = Math.max(0, sales - estCost);
+              {offerRows.map((row) => {
                 return (
                   <div
-                    key={offer.id}
+                    key={row.key}
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
@@ -397,19 +435,19 @@ export default function Dashboard() {
                   >
                     <div>
                       <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "var(--ink)" }}>
-                        {offer.name}
+                        {row.name}
                       </div>
                       <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
-                        {matched.length} orders · {offer.is_active ? "Active" : "Paused"}
+                        {row.count} {row.count === 1 ? "order" : "orders"} · {row.state}
                       </div>
                     </div>
                     <div style={{ textAlign: "right" }}>
                       <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "var(--ink)" }}>
-                        ₹{sales.toLocaleString("en-IN")}
+                        {formatINR(row.sales)}
                       </div>
-                      {offer.offer_type === "combo" && (
-                        <div style={{ fontSize: "0.75rem", color: "var(--hero)", fontWeight: 600 }}>
-                          Profit ₹{offerProfit.toLocaleString("en-IN")}
+                      {row.profit !== null && (
+                        <div style={{ fontSize: "0.75rem", color: "var(--accent-ink)", fontWeight: 600 }}>
+                          Profit {formatINR(row.profit)}
                         </div>
                       )}
                     </div>
@@ -421,7 +459,7 @@ export default function Dashboard() {
         )}
       </div>
 
-      <CakeChart orders={filteredOrders} />
+      <CakeChart orders={channelOrders} />
     </div>
     </>
   );

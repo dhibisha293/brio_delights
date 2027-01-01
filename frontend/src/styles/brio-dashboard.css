@@ -29,6 +29,7 @@
   --plate: #FAD3DF;
   --track: #FFE3EC;
   --dot: rgba(194, 37, 92, .07);
+  --accent-ink: #C2255C;     /* accent text: readable on light surfaces */
   --serif: 'Fraunces', 'Young Serif', Georgia, 'Times New Roman', serif;
   --sans: 'Figtree', 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   box-sizing: border-box;
@@ -53,6 +54,7 @@
     --track: #3D1828;
     --plate: #4D2033;
     --dot: rgba(255, 179, 199, .05);
+  --accent-ink: #FF8FB0;     /* accent text: readable on dark surfaces */
   }
 }
 
@@ -72,6 +74,7 @@
   --track: #3D1828;
   --plate: #4D2033;
   --dot: rgba(255, 179, 199, .05);
+  --accent-ink: #FF8FB0;     /* accent text: readable on dark surfaces */
 }
 
 /* Base resets & typography */
@@ -675,6 +678,18 @@ body {
 
 .t3 {
   animation-delay: .5s;
+}
+
+.t4 {
+  animation-delay: .6s;
+}
+
+.t5 {
+  animation-delay: .7s;
+}
+
+.t6 {
+  animation-delay: .8s;
 }
 
 .t:hover, .t:focus-visible {

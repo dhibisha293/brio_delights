@@ -196,11 +196,8 @@ export default function StatsStrip({
           {expensesStr}
         </div>
         <div className="stat-note">
-          {profitPeriod === "today"
-            ? "Today, estimated"
-            : profitPeriod === "month"
-              ? "This month, estimated"
-              : "Overall, estimated"}
+          {(profitPeriod === "today" ? "Today" : profitPeriod === "month" ? "This month" : "Overall") +
+            (channelFilter === "all" ? "" : ", estimated")}
         </div>
       </div>
 
@@ -213,11 +210,8 @@ export default function StatsStrip({
           {profitStr}
         </div>
         <div className="stat-note">
-          {profitPeriod === "today"
-            ? "Today, estimated"
-            : profitPeriod === "month"
-              ? "This month, estimated"
-              : "Overall, estimated"}
+          {(profitPeriod === "today" ? "Today" : profitPeriod === "month" ? "This month" : "Overall") +
+            (channelFilter === "all" ? "" : ", estimated")}
         </div>
       </div>
     </div>

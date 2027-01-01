@@ -13,11 +13,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    // The bakery profile saved at login (or by the admin bakery switch).
+    let profile: Partial<User> & { user_id?: string } = {};
+    try {
+      profile = JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}");
+    } catch {
+      // ignore a corrupt profile
+    }
     setUser({
-      id: "00000000-0000-0000-0000-000000000000",
-      email: "admin@briodelights.com",
-      display_name: "Admin",
-      bakery_name: "Brio Delights",
+      id: profile.user_id || profile.id || "",
+      email: profile.email || "",
+      display_name: profile.display_name || "Baker",
+      bakery_name: profile.bakery_name || "Brio Delights",
     });
     setReady(true);
   }, []);

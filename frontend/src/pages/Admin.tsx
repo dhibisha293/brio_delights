@@ -6,6 +6,7 @@ import {
   createAdminBakery,
   updateAdminBakery,
   deleteAdminBakery,
+  clearDataCaches,
 } from "../api";
 
 const ADMIN_CACHE_KEY = "brio_admin_bakeries_cache";
@@ -141,8 +142,7 @@ export default function Admin() {
         is_admin: true,
       })
     );
-    localStorage.removeItem("brio_dashboard_cache_v1");
-    localStorage.removeItem("brio_orders_cache_v1");
+    clearDataCaches();
     document.title = `${b.bakery_name} · Bakery Manager`;
     if (b.logo_url) {
       const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -251,7 +251,7 @@ export default function Admin() {
                     <span>Orders: <strong style={{ color: "var(--ink)" }}>{b.orders_count ?? 0}</strong></span>
                     <span>Sales: <strong style={{ color: "var(--ink)" }}>₹{(b.total_sales ?? 0).toLocaleString("en-IN")}</strong></span>
                     <span>Expenses: <strong style={{ color: "var(--ink)" }}>₹{(b.total_expenses ?? 0).toLocaleString("en-IN")}</strong></span>
-                    <span>Profit: <strong style={{ color: "var(--hero)" }}>₹{(b.profit ?? 0).toLocaleString("en-IN")}</strong></span>
+                    <span>Profit: <strong style={{ color: "var(--accent-ink)" }}>₹{(b.profit ?? 0).toLocaleString("en-IN")}</strong></span>
                   </div>
                 </div>
               </div>

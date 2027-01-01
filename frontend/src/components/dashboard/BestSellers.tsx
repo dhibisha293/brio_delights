@@ -1,8 +1,10 @@
 import { useMemo } from "react";
 import { Order, countsAsSale } from "../../api";
+import type { ProfitPeriod } from "../../pages/Dashboard";
 
 interface BestSellersProps {
   orders: Order[];
+  period: ProfitPeriod;
 }
 
 function getProductEmoji(name: string, type?: string): string {
@@ -18,23 +20,18 @@ function getProductEmoji(name: string, type?: string): string {
 
 const BAR_COLORS = ["var(--hero)", "var(--rose)", "var(--petal)"];
 
-export default function BestSellers({ orders }: BestSellersProps) {
-  const currentMonthName = new Date().toLocaleString("en-IN", { month: "long" });
-  const currentMonthIdx = new Date().getMonth();
-  const currentYear = new Date().getFullYear();
+export default function BestSellers({ orders, period }: BestSellersProps) {
+  const monthName = new Date().toLocaleString("en-IN", { month: "long" });
+  const title =
+    period === "today" ? "Best sellers today" : period === "month" ? "Best sellers this month" : "Best sellers overall";
+  const hint =
+    period === "today" ? "Ranked by sales today" : period === "month" ? `Ranked by sales in ${monthName}` : "Ranked by all-time sales";
+  const empty =
+    period === "today" ? "No sales yet today." : period === "month" ? "No sales yet this month." : "No sales yet.";
 
+  // The dashboard passes orders already filtered to the chosen period and channel.
   const topProducts = useMemo(() => {
-    // Filter this month's valid sales
-    const thisMonthOrders = orders.filter((o) => {
-      if (!countsAsSale(o)) return false;
-      const d = new Date(o.order_date);
-      return d.getMonth() === currentMonthIdx && d.getFullYear() === currentYear;
-    });
-
-    // If no sales this month, fallback to all-time orders so the list is informative
-    const targetOrders = thisMonthOrders.length > 0 ? thisMonthOrders : orders;
-
-    const grouped = targetOrders.reduce((acc, order) => {
+    const grouped = orders.reduce((acc, order) => {
       if (!countsAsSale(order)) return acc;
       const name = order.product_name || "Unknown Product";
       if (!acc[name]) {
@@ -46,18 +43,18 @@ export default function BestSellers({ orders }: BestSellersProps) {
 
     const sorted = Object.values(grouped).sort((a, b) => b.sales - a.sales);
     return sorted.slice(0, 3);
-  }, [orders, currentMonthIdx, currentYear]);
+  }, [orders]);
 
   const topSellerAmount = topProducts[0]?.sales || 1;
 
   return (
     <section className="card">
-      <h3>Best sellers this month</h3>
-      <p className="hint">Ranked by sales in {currentMonthName}</p>
+      <h3>{title}</h3>
+      <p className="hint">{hint}</p>
 
       {topProducts.length === 0 ? (
         <p className="hint" style={{ marginBottom: 0, fontStyle: "italic" }}>
-          No orders placed yet this month.
+          {empty}
         </p>
       ) : (
         <ul className="sellers">

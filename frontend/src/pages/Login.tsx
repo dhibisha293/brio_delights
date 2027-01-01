@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Lock, Mail } from "lucide-react";
-import { loginUser } from "../api";
+import { loginUser, clearDataCaches } from "../api";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -30,8 +30,7 @@ export default function Login() {
         })
       );
       localStorage.setItem("brio_menu_overrides", JSON.stringify(res.menu_overrides || {}));
-      localStorage.removeItem("brio_dashboard_cache_v1");
-      localStorage.removeItem("brio_orders_cache_v1");
+      clearDataCaches();
 
       document.title = `${res.bakery_name} · Bakery Manager`;
       if (res.logo_url) {

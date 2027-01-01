@@ -8,8 +8,7 @@ import {
   listPurchases,
   addPurchase,
   type Ingredient,
-  type IngredientPurchase,
-} from "../api";
+  type IngredientPurchase, formatDateDDMMYYYY } from "../api";
 
 const CATEGORIES = ["All Items", "Ingredients", "Packaging", "Decorations", "Bakery Supplies", "Other"];
 const UNITS = ["kg", "g", "litre", "ml", "piece", "packet", "box", "metre", "roll"];
@@ -482,7 +481,7 @@ function ItemDetailsDrawer({ item, onClose }: any) {
                 <div key={p.id} className="flex flex-col justify-between rounded-xl border border-lav-100 p-3 sm:flex-row sm:items-center">
                   <div>
                     <p className="font-semibold text-lav-900">{p.is_opening_stock ? "Opening Stock" : (p.shop_name || "Unknown Shop")}</p>
-                    <p className="text-xs text-lav-500">{p.purchase_date}</p>
+                    <p className="text-xs text-lav-500">{formatDateDDMMYYYY(p.purchase_date)}</p>
                   </div>
                   <div className="mt-2 text-right sm:mt-0">
                     <p className="font-semibold text-lav-900">{p.quantity ? `${p.quantity} ${item.unit}` : "Unknown Qty"}</p>

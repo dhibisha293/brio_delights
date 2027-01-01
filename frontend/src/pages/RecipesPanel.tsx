@@ -26,8 +26,7 @@ import {
   updateRecipe,
   type PantryPriceInfo,
   type Recipe,
-  type RecipePayload,
-} from "../api";
+  type RecipePayload, formatDateDDMMYYYY } from "../api";
 
 const RECIPE_CATEGORIES = [
   "Cake",
@@ -70,11 +69,7 @@ function formatDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  return formatDateDDMMYYYY(iso);
 }
 
 function rupees(value: number | null | undefined): string {

@@ -179,7 +179,7 @@ export default function Offers() {
         </div>
       ) : offers.length === 0 ? (
         <div className="card flex min-h-[260px] flex-col items-center justify-center text-center" style={{ border: "2px dashed var(--line)" }}>
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full" style={{ background: "var(--blush)", color: "var(--hero)" }}>
+          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full" style={{ background: "var(--blush)", color: "var(--accent-ink)" }}>
             <Tag size={26} />
           </div>
           <h2 className="mb-1 text-lg font-bold" style={{ color: "var(--ink)" }}>No offers yet</h2>
@@ -196,7 +196,7 @@ export default function Offers() {
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ background: "var(--blush)", color: "var(--hero)" }}>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ background: "var(--blush)", color: "var(--accent-ink)" }}>
                         {o.offer_type === "combo" ? <Gift size={16} /> : <Percent size={16} />}
                       </span>
                       <div>
@@ -241,7 +241,7 @@ export default function Offers() {
                   <span style={{ color: "var(--muted)" }}>Orders: <strong style={{ color: "var(--ink)" }}>{stats.count}</strong></span>
                   <span style={{ color: "var(--muted)" }}>Sales: <strong style={{ color: "var(--ink)" }}>₹{stats.sales.toLocaleString("en-IN")}</strong></span>
                   {o.offer_type === "combo" && (
-                    <span style={{ color: "var(--muted)" }}>Profit: <strong style={{ color: "var(--hero)" }}>₹{stats.profit.toLocaleString("en-IN")}</strong></span>
+                    <span style={{ color: "var(--muted)" }}>Profit: <strong style={{ color: "var(--accent-ink)" }}>₹{stats.profit.toLocaleString("en-IN")}</strong></span>
                   )}
                 </div>
               </div>

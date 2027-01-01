@@ -165,7 +165,7 @@ export default function Expenses() {
         </div>
         <div className="card p-4">
           <div className="text-xs font-semibold" style={{ color: "var(--muted)" }}>Filtered Total</div>
-          <div className="mt-1 text-2xl font-bold" style={{ color: "var(--hero)" }}>₹{summary.total.toLocaleString("en-IN")}</div>
+          <div className="mt-1 text-2xl font-bold" style={{ color: "var(--accent-ink)" }}>₹{summary.total.toLocaleString("en-IN")}</div>
         </div>
       </div>
 
@@ -173,6 +173,7 @@ export default function Expenses() {
       <div className="card flex flex-wrap items-center gap-3 p-4">
         <select
           aria-label="Filter by category"
+          name="categoryFilter"
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
           style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
@@ -183,22 +184,30 @@ export default function Expenses() {
             <option key={c} value={c}>{c}</option>
           ))}
         </select>
-        <input
-          type="date"
-          aria-label="Start date"
-          value={startDate}
-          onChange={(e) => setStartDate(e.target.value)}
-          style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
-          className="rounded-xl border px-3 py-2 text-sm"
-        />
-        <input
-          type="date"
-          aria-label="End date"
-          value={endDate}
-          onChange={(e) => setEndDate(e.target.value)}
-          style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
-          className="rounded-xl border px-3 py-2 text-sm"
-        />
+        <label className="flex items-center gap-2 text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          From
+          <input
+            type="date"
+            name="startDate"
+            aria-label="Start date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
+            className="rounded-xl border px-3 py-2 text-sm font-normal"
+          />
+        </label>
+        <label className="flex items-center gap-2 text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          To
+          <input
+            type="date"
+            name="endDate"
+            aria-label="End date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
+            className="rounded-xl border px-3 py-2 text-sm font-normal"
+          />
+        </label>
         {(categoryFilter !== "All" || startDate || endDate) && (
           <button
             type="button"
@@ -208,7 +217,7 @@ export default function Expenses() {
               setEndDate("");
             }}
             className="text-xs font-semibold hover:underline"
-            style={{ color: "var(--hero)" }}
+            style={{ color: "var(--accent-ink)" }}
           >
             Clear filters
           </button>
@@ -227,7 +236,7 @@ export default function Expenses() {
         </div>
       ) : expenses.length === 0 ? (
         <div className="card flex min-h-[260px] flex-col items-center justify-center text-center" style={{ border: "2px dashed var(--line)" }}>
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full" style={{ background: "var(--blush)", color: "var(--hero)" }}>
+          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full" style={{ background: "var(--blush)", color: "var(--accent-ink)" }}>
             <Receipt size={26} />
           </div>
           <h2 className="mb-1 text-lg font-bold" style={{ color: "var(--ink)" }}>No expenses recorded</h2>
@@ -274,6 +283,8 @@ export default function Expenses() {
             <div className="space-y-3">
               <input
                 required
+                name="title"
+                aria-label="Expense title"
                 placeholder="Expense title *"
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
@@ -281,6 +292,8 @@ export default function Expenses() {
                 className="w-full rounded-xl border px-3 py-2 text-sm"
               />
               <select
+                name="category"
+                aria-label="Category"
                 value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
                 style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
@@ -295,21 +308,29 @@ export default function Expenses() {
                 min={0}
                 step="0.01"
                 required
+                name="amount"
+                aria-label="Amount in rupees"
                 placeholder="Amount (₹) *"
                 value={form.amount}
                 onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })}
                 style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 className="w-full rounded-xl border px-3 py-2 text-sm"
               />
-              <input
-                type="date"
-                required
-                value={form.expense_date}
-                onChange={(e) => setForm({ ...form, expense_date: e.target.value })}
-                style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
-                className="w-full rounded-xl border px-3 py-2 text-sm"
-              />
+              <label className="block text-xs font-semibold" style={{ color: "var(--muted)" }}>
+                Expense date *
+                <input
+                  type="date"
+                  required
+                  name="expense_date"
+                  value={form.expense_date}
+                  onChange={(e) => setForm({ ...form, expense_date: e.target.value })}
+                  style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
+                  className="mt-1 w-full rounded-xl border px-3 py-2 text-sm font-normal"
+                />
+              </label>
               <textarea
+                name="notes"
+                aria-label="Notes"
                 placeholder="Notes (optional)"
                 value={form.notes || ""}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}

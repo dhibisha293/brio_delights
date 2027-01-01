@@ -9,10 +9,10 @@ import {
   CheckCircle,
   X,
   AlertTriangle,
-  DollarSign,
+  IndianRupee,
   Package,
 } from "lucide-react";
-import { Order, Offer, listOrders, addOrder, updateOrder, deleteOrder, addExpense, listExpenses, updateExpense, deleteExpense, listOffers, countsAsSale, isOpenOrder } from "../api";
+import { Order, Offer, listOrders, addOrder, updateOrder, deleteOrder, addExpense, listExpenses, updateExpense, deleteExpense, listOffers, countsAsSale, isOpenOrder, formatINR, orderExpenseTitle, bakeryCacheKey, formatDateDDMMYYYY } from "../api";
 import { lookupMenuPrice, lookupMenuCost } from "../menuPrices";
 import { buildConfirmationMessage, buildStatusMessage, formatDelivery } from "../orderMessages";
 
@@ -50,7 +50,7 @@ const ORDERS_CACHE_KEY = "brio_orders_cache_v1";
 
 function readOrdersCache(): Order[] {
   try {
-    const raw = localStorage.getItem(ORDERS_CACHE_KEY);
+    const raw = localStorage.getItem(bakeryCacheKey(ORDERS_CACHE_KEY));
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -147,7 +147,7 @@ export default function Orders() {
       const data = await listOrders();
       setOrders(data);
       try {
-        localStorage.setItem(ORDERS_CACHE_KEY, JSON.stringify(data));
+        localStorage.setItem(bakeryCacheKey(ORDERS_CACHE_KEY), JSON.stringify(data));
       } catch {
         // ignore quota errors
       }
@@ -259,13 +259,21 @@ export default function Orders() {
         await updateOrder(editingOrder.id, payload);
         const expAmt = parseFloat(makingExpense);
         if (!Number.isNaN(expAmt) && expAmt > 0) {
-          const parts = [payload.flavour, payload.quantity].filter(Boolean).join(" · ");
-          const expTitle = `Order: ${payload.product_name}${parts ? ` (${parts})` : ""}`;
-          const existingExps = await listExpenses({
-            start_date: payload.order_date,
-            end_date: payload.order_date,
-          }).catch(() => []);
-          const match = existingExps.find((e) => e.title === expTitle);
+          const expTitle = orderExpenseTitle(payload);
+          // Find the expense recorded for this order before the edit (its old item and date),
+          // so changing the product, flavour, quantity or date updates it instead of adding another.
+          const oldTitle = orderExpenseTitle(editingOrder);
+          const oldDate = editingOrder.order_date;
+          const [oldDayExps, newDayExps] = await Promise.all([
+            listExpenses({ start_date: oldDate, end_date: oldDate }).catch(() => []),
+            oldDate === payload.order_date
+              ? Promise.resolve([])
+              : listExpenses({ start_date: payload.order_date, end_date: payload.order_date }).catch(() => []),
+          ]);
+          const match =
+            oldDayExps.find((e) => e.title === oldTitle) ??
+            oldDayExps.find((e) => e.title === expTitle) ??
+            newDayExps.find((e) => e.title === expTitle);
           if (match) {
             await updateExpense(match.id, {
               title: expTitle,
@@ -309,9 +317,8 @@ export default function Orders() {
           await addOrder(itemPayload);
           const expAmt = parseFloat(item.makingExpense);
           if (!Number.isNaN(expAmt) && expAmt > 0) {
-            const parts = [itemPayload.flavour, itemPayload.quantity].filter(Boolean).join(" · ");
             await addExpense({
-              title: `Order: ${itemPayload.product_name}${parts ? ` (${parts})` : ""}`,
+              title: orderExpenseTitle(itemPayload),
               category: "Ingredients",
               amount: expAmt,
               expense_date: itemPayload.order_date,
@@ -383,7 +390,14 @@ export default function Orders() {
     return acc + o.price;
   }, 0);
   const pendingOrders = orders.filter(isOpenOrder).length;
-  const completedOrders = orders.filter((o) => o.status === "Completed").length;
+  const completedOrders = orders.filter((o) => o.status === "Completed" || o.status === "Delivered").length;
+
+  const getPaymentColor = (payment: string) =>
+    payment === "Paid"
+      ? "bg-emerald-100 text-emerald-800"
+      : payment === "Not Paid"
+        ? "bg-red-100 text-red-700"
+        : "bg-amber-100 text-amber-800";
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -415,10 +429,10 @@ export default function Orders() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
         <div className="rounded-2xl border border-lav-100 bg-white p-4 shadow-sm sm:p-6">
           <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-lav-50" style={{ color: "var(--rose)" }}>
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-lav-50" style={{ color: "var(--rose)" }}>
               <ShoppingCart className="h-6 w-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-medium text-lav-600">Total Orders</p>
               <p className="text-2xl font-bold text-lav-900">{orders.length}</p>
             </div>
@@ -426,10 +440,10 @@ export default function Orders() {
         </div>
         <div className="rounded-2xl border border-lav-100 bg-white p-4 shadow-sm sm:p-6">
           <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl" style={{ background: "var(--blush)", color: "var(--hero)" }}>
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl" style={{ background: "var(--blush)", color: "var(--hero)" }}>
               <Clock className="h-6 w-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-medium text-lav-600">Pending</p>
               <p className="text-2xl font-bold text-lav-900">{pendingOrders}</p>
             </div>
@@ -437,10 +451,10 @@ export default function Orders() {
         </div>
         <div className="rounded-2xl border border-lav-100 bg-white p-4 shadow-sm sm:p-6">
           <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl" style={{ background: "rgba(61,184,140,0.12)", color: "var(--mint)" }}>
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl" style={{ background: "rgba(61,184,140,0.12)", color: "var(--mint)" }}>
               <CheckCircle className="h-6 w-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-medium text-lav-600">Completed</p>
               <p className="text-2xl font-bold text-lav-900">{completedOrders}</p>
             </div>
@@ -448,12 +462,12 @@ export default function Orders() {
         </div>
         <div className="rounded-2xl border border-lav-100 bg-white p-4 shadow-sm sm:p-6">
           <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl" style={{ background: "rgba(255,180,130,0.18)", color: "var(--peach)" }}>
-              <DollarSign className="h-6 w-6" />
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl" style={{ background: "rgba(255,180,130,0.18)", color: "var(--peach)" }}>
+              <IndianRupee className="h-6 w-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-medium text-lav-600">Total Sales</p>
-              <p className="text-2xl font-bold text-lav-900">₹{totalSales.toFixed(2)}</p>
+              <p className="break-all text-xl font-bold text-lav-900 sm:text-2xl">{formatINR(totalSales)}</p>
             </div>
           </div>
         </div>
@@ -514,9 +528,14 @@ export default function Orders() {
                         {order.product_type}{order.flavour ? ` · ${order.flavour}` : ""}{order.offer_name ? ` · Offer: ${order.offer_name}` : ""}
                       </p>
                     </div>
-                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${getStatusColor(order.status)}`}>
-                      {order.status}
-                    </span>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${getStatusColor(order.status)}`}>
+                        {order.status}
+                      </span>
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${getPaymentColor(order.payment_status)}`}>
+                        {order.payment_status}
+                      </span>
+                    </div>
                   </div>
                   <div className="mt-4 grid grid-cols-3 gap-2 border-t border-lav-200/70 pt-3 text-xs">
                     <div>
@@ -525,11 +544,11 @@ export default function Orders() {
                     </div>
                     <div>
                       <p className="text-lav-500">Price</p>
-                      <p className="mt-1 font-medium text-lav-900">₹{order.price.toFixed(2)}</p>
+                      <p className="mt-1 font-medium text-lav-900">{formatINR(order.price)}</p>
                     </div>
                     <div>
                       <p className="text-lav-500">Ordered</p>
-                      <p className="mt-1 font-medium text-lav-900">{new Date(order.order_date).toLocaleDateString()}</p>
+                      <p className="mt-1 font-medium text-lav-900">{formatDateDDMMYYYY(order.order_date)}</p>
                     </div>
                   </div>
                   <div className="mt-3 flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
@@ -564,6 +583,7 @@ export default function Orders() {
                     <th className="px-6 py-4">Price</th>
                     <th className="px-6 py-4">Date</th>
                     <th className="px-6 py-4">Status</th>
+                    <th className="px-6 py-4">Payment</th>
                     <th className="px-6 py-4 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -582,25 +602,32 @@ export default function Orders() {
                       </td>
                       <td className="px-6 py-4">{order.quantity}</td>
                       <td className="whitespace-nowrap px-6 py-4 font-medium text-lav-900">
-                        ₹{order.price.toFixed(2)}
+                        {formatINR(order.price)}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4">
-                        {new Date(order.order_date).toLocaleDateString()}
+                        {formatDateDDMMYYYY(order.order_date)}
                       </td>
                       <td className="px-6 py-4">
                         <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${getStatusColor(order.status)}`}>
                           {order.status}
                         </span>
                       </td>
+                      <td className="px-6 py-4">
+                        <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${getPaymentColor(order.payment_status)}`}>
+                          {order.payment_status}
+                        </span>
+                      </td>
                       <td className="whitespace-nowrap px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
                           <button
+                            aria-label={`Edit order for ${order.customer_name}`}
                             onClick={() => openForm(order)}
                             className="rounded-lg p-2 text-lav-500 hover:bg-lav-100 hover:text-lav-700"
                           >
                             <Edit2 className="h-4 w-4" />
                           </button>
                           <button
+                            aria-label={`Delete order for ${order.customer_name}`}
                             onClick={() => {
                               setOrderToDelete(order);
                               setIsDeleteOpen(true);
@@ -644,8 +671,9 @@ export default function Orders() {
                   <h3 className="text-lg font-medium text-lav-900 mb-4">Customer Details</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Name *</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-name">Name *</label>
                       <input
+                        id="order-name"
                         type="text"
                         required
                         value={formData.customer_name}
@@ -654,8 +682,9 @@ export default function Orders() {
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Phone</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-phone">Phone</label>
                       <input
+                        id="order-phone"
                         type="tel"
                         value={formData.customer_phone}
                         onChange={(e) => setFormData({ ...formData, customer_phone: e.target.value })}
@@ -672,8 +701,9 @@ export default function Orders() {
                   <h3 className="text-lg font-medium text-lav-900 mb-4">Product Details</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="sm:col-span-2">
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Offer / Combo Box</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-offer-combo-box">Offer / Combo Box</label>
                       <select
+                        id="order-offer-combo-box"
                         value={formData.offer_id}
                         onChange={(e) => {
                           const id = e.target.value;
@@ -726,8 +756,9 @@ export default function Orders() {
                     {offers.find((o) => o.id === formData.offer_id)?.offer_type !== "combo" && (
                       <>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Product Type *</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-product-type">Product Type *</label>
                       <select
+                        id="order-product-type"
                         required
                         value={formData.product_type}
                         onChange={(e) => {
@@ -764,8 +795,9 @@ export default function Orders() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Product Name</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-product-name">Product Name</label>
                       <select
+                        id="order-product-name"
                         value={formData.product_name}
                         onChange={(e) => setFormData(applyMenuPrice({ ...formData, product_name: e.target.value }))}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
@@ -783,8 +815,9 @@ export default function Orders() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Flavour</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-flavour">Flavour</label>
                       <select
+                        id="order-flavour"
                         value={formData.flavour}
                         onChange={(e) => setFormData(applyMenuPrice({ ...formData, flavour: e.target.value }))}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
@@ -797,8 +830,9 @@ export default function Orders() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Quantity *</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-quantity">Quantity *</label>
                       <select
+                        id="order-quantity"
                         required
                         value={formData.quantity}
                         onChange={(e) => setFormData(applyMenuPrice({ ...formData, quantity: e.target.value }))}
@@ -823,8 +857,9 @@ export default function Orders() {
                       </>
                     )}
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">No. of Boxes / Units (Bulk)</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-no-of-boxes-units-bulk">No. of Boxes / Units (Bulk)</label>
                       <input
+                        id="order-no-of-boxes-units-bulk"
                         type="number"
                         min="1"
                         step="1"
@@ -849,8 +884,9 @@ export default function Orders() {
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Design / Customisation Extra (₹)</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-design-customisation-extra">Design / Customisation Extra (₹)</label>
                       <input
+                        id="order-design-customisation-extra"
                         type="number"
                         step="1"
                         min="0"
@@ -865,8 +901,9 @@ export default function Orders() {
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Order For (Channel)</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-order-for-channel">Order For (Channel)</label>
                       <select
+                        id="order-order-for-channel"
                         value={
                           !formData.shop_name
                             ? "direct"
@@ -897,8 +934,9 @@ export default function Orders() {
                       )}
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Estimated Making Expense (₹) *</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-estimated-making-expense">Estimated Making Expense (₹) *</label>
                       <input
+                        id="order-estimated-making-expense"
                         type="number"
                         step="1"
                         min="0"
@@ -910,8 +948,9 @@ export default function Orders() {
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Total Price (₹) *</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-total-price">Total Price (₹) *</label>
                       <input
+                        id="order-total-price"
                         type="number"
                         step="0.01"
                         min="0"
@@ -999,8 +1038,9 @@ export default function Orders() {
                   <h3 className="text-lg font-medium text-lav-900 mb-4">Dates & Status</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Order Date *</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-order-date">Order Date *</label>
                       <input
+                        id="order-order-date"
                         type="date"
                         required
                         value={formData.order_date}
@@ -1009,8 +1049,9 @@ export default function Orders() {
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Delivery/Pickup Date</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-delivery-pickup-date">Delivery/Pickup Date</label>
                       <input
+                        id="order-delivery-pickup-date"
                         type="date"
                         value={formData.delivery_date}
                         onChange={(e) => setFormData({ ...formData, delivery_date: e.target.value })}
@@ -1018,8 +1059,9 @@ export default function Orders() {
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Delivery Time (Optional)</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-delivery-time-optional">Delivery Time (Optional)</label>
                       <input
+                        id="order-delivery-time-optional"
                         type="text"
                         placeholder="e.g. 10:00 AM"
                         value={formData.delivery_time}
@@ -1028,8 +1070,9 @@ export default function Orders() {
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Order Source</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-order-source">Order Source</label>
                       <select
+                        id="order-order-source"
                         value={orderSource}
                         onChange={(e) => setOrderSource(e.target.value as "WhatsApp" | "Instagram" | "Direct")}
                         className="w-full rounded-xl border border-lav-200 px-4 py-2.5 focus:border-lav-500 focus:outline-none focus:ring-1 focus:ring-lav-500 bg-white"
@@ -1040,8 +1083,9 @@ export default function Orders() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Order Status *</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-order-status">Order Status *</label>
                       <select
+                        id="order-order-status"
                         required
                         value={formData.status}
                         onChange={(e) => setFormData({ ...formData, status: e.target.value })}
@@ -1055,8 +1099,9 @@ export default function Orders() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Payment Status *</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-payment-status">Payment Status *</label>
                       <select
+                        id="order-payment-status"
                         required
                         value={formData.payment_status}
                         onChange={(e) => setFormData({ ...formData, payment_status: e.target.value })}
@@ -1069,8 +1114,9 @@ export default function Orders() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-lav-700 mb-1">Advance Amount (₹)</label>
+                      <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-advance-amount">Advance Amount (₹)</label>
                       <input
+                        id="order-advance-amount"
                         type="number"
                         step="0.01"
                         min="0"
@@ -1094,8 +1140,9 @@ export default function Orders() {
 
                 {/* Notes */}
                 <div>
-                  <label className="block text-sm font-medium text-lav-700 mb-1">Notes</label>
+                  <label className="block text-sm font-medium text-lav-700 mb-1" htmlFor="order-notes">Notes</label>
                   <textarea
+                    id="order-notes"
                     rows={3}
                     placeholder="Any special instructions..."
                     value={formData.notes}
@@ -1180,7 +1227,7 @@ export default function Orders() {
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="font-semibold text-lav-900 text-lg">₹{selectedOrder.price.toFixed(2)}</p>
+                    <p className="font-semibold text-lav-900 text-lg">{formatINR(selectedOrder.price)}</p>
                     <p className="text-lav-600 text-sm">Qty: {selectedOrder.quantity}</p>
                   </div>
                 </div>
@@ -1190,7 +1237,7 @@ export default function Orders() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <p className="text-xs font-medium text-lav-500 uppercase tracking-wider">Order Date</p>
-                  <p className="mt-1 font-medium text-lav-900">{new Date(selectedOrder.order_date).toLocaleDateString()}</p>
+                  <p className="mt-1 font-medium text-lav-900">{formatDateDDMMYYYY(selectedOrder.order_date)}</p>
                 </div>
                 <div>
                   <p className="text-xs font-medium text-lav-500 uppercase tracking-wider">Delivery Date</p>
@@ -1210,16 +1257,16 @@ export default function Orders() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-lav-600">Total Price:</span>
-                    <span className="font-medium text-lav-900">₹{selectedOrder.price.toFixed(2)}</span>
+                    <span className="font-medium text-lav-900">{formatINR(selectedOrder.price)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-lav-600">Advance Paid:</span>
-                    <span className="font-medium text-lav-900">₹{(selectedOrder.advance_amount || 0).toFixed(2)}</span>
+                    <span className="font-medium text-lav-900">{formatINR(selectedOrder.advance_amount || 0)}</span>
                   </div>
                   <div className="flex justify-between pt-2 border-t border-lav-100">
                     <span className="font-semibold text-lav-900">Balance Due:</span>
                     <span className="font-bold text-red-600">
-                      ₹{Math.max(0, selectedOrder.price - (selectedOrder.advance_amount || 0)).toFixed(2)}
+                      {formatINR(Math.max(0, selectedOrder.price - (selectedOrder.advance_amount || 0)))}
                     </span>
                   </div>
                 </div>

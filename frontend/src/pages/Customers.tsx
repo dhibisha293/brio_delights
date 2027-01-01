@@ -8,8 +8,7 @@ import {
   addCustomer,
   updateCustomer,
   deleteCustomer,
-  getCustomerOrders,
-} from "../api";
+  getCustomerOrders, formatDateDDMMYYYY } from "../api";
 
 const PHONE_REGEX = /^[+\d\s\-()]+$/;
 
@@ -172,7 +171,7 @@ export default function Customers() {
         </div>
       ) : customers.length === 0 ? (
         <div className="card flex min-h-[280px] flex-col items-center justify-center text-center" style={{ border: "2px dashed var(--line)" }}>
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full" style={{ background: "var(--blush)", color: "var(--hero)" }}>
+          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full" style={{ background: "var(--blush)", color: "var(--accent-ink)" }}>
             <Users size={26} />
           </div>
           <h2 className="mb-1 text-lg font-bold" style={{ color: "var(--ink)" }}>No customers found</h2>
@@ -233,7 +232,7 @@ export default function Customers() {
                 type="button"
                 onClick={() => handleSelect(c)}
                 className="inline-flex items-center gap-1.5 self-start text-xs font-semibold hover:underline"
-                style={{ color: "var(--hero)" }}
+                style={{ color: "var(--accent-ink)" }}
               >
                 <ShoppingBag size={13} /> View order history
               </button>
@@ -263,7 +262,7 @@ export default function Customers() {
                 <div key={o.id} className="flex items-center justify-between py-2 text-sm">
                   <div>
                     <span className="font-semibold" style={{ color: "var(--ink)" }}>{o.product_name}</span>
-                    <span className="ml-2 text-xs" style={{ color: "var(--muted)" }}>{o.order_date} · {o.quantity}</span>
+                    <span className="ml-2 text-xs" style={{ color: "var(--muted)" }}>{formatDateDDMMYYYY(o.order_date)} · {o.quantity}</span>
                   </div>
                   <div className="font-semibold" style={{ color: "var(--ink)" }}>₹{o.price.toLocaleString("en-IN")}</div>
                 </div>

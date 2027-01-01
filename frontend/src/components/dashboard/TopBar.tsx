@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { clearDataCaches } from "../../api";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../AuthContext";
 import ThemeToggle from "./ThemeToggle";
@@ -117,8 +118,7 @@ export default function TopBar({ title = "Dashboard" }: TopBarProps) {
                   localStorage.removeItem("brio_bakery_profile");
                   localStorage.removeItem("brio_menu_overrides");
                   localStorage.removeItem("brio_admin_bakery_id");
-                  localStorage.removeItem("brio_dashboard_cache_v1");
-                  localStorage.removeItem("brio_orders_cache_v1");
+                  clearDataCaches();
                   navigate("/login");
                 }}
                 style={{

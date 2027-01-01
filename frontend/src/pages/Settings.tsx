@@ -108,8 +108,9 @@ export default function Settings() {
             <h2 className="text-base font-bold" style={{ color: "var(--ink)" }}>Business Profile</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--muted)" }}>Display Name</label>
+                <label className="mb-1 block text-xs font-semibold" htmlFor="settings-display-name" style={{ color: "var(--muted)" }}>Display Name</label>
                 <input
+                  id="settings-display-name"
                   required
                   value={form.display_name}
                   onChange={(e) => setForm({ ...form, display_name: e.target.value })}
@@ -117,8 +118,9 @@ export default function Settings() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--muted)" }}>Bakery Name</label>
+                <label className="mb-1 block text-xs font-semibold" htmlFor="settings-bakery-name" style={{ color: "var(--muted)" }}>Bakery Name</label>
                 <input
+                  id="settings-bakery-name"
                   required
                   value={form.bakery_name}
                   onChange={(e) => setForm({ ...form, bakery_name: e.target.value })}
@@ -126,16 +128,18 @@ export default function Settings() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--muted)" }}>Phone</label>
+                <label className="mb-1 block text-xs font-semibold" htmlFor="settings-phone" style={{ color: "var(--muted)" }}>Phone</label>
                 <input
+                  id="settings-phone"
                   value={form.phone || ""}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--muted)" }}>Email</label>
+                <label className="mb-1 block text-xs font-semibold" htmlFor="settings-email" style={{ color: "var(--muted)" }}>Email</label>
                 <input
+                  id="settings-email"
                   type="email"
                   value={form.email || ""}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
@@ -144,8 +148,9 @@ export default function Settings() {
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--muted)" }}>Address</label>
+              <label className="mb-1 block text-xs font-semibold" htmlFor="settings-address" style={{ color: "var(--muted)" }}>Address</label>
               <input
+                id="settings-address"
                 value={form.address || ""}
                 onChange={(e) => setForm({ ...form, address: e.target.value })}
                 className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
@@ -157,16 +162,18 @@ export default function Settings() {
             <h2 className="text-base font-bold" style={{ color: "var(--ink)" }}>Tax &amp; Billing</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--muted)" }}>GST / Tax ID</label>
+                <label className="mb-1 block text-xs font-semibold" htmlFor="settings-gst-tax-id" style={{ color: "var(--muted)" }}>GST / Tax ID</label>
                 <input
+                  id="settings-gst-tax-id"
                   value={form.gst_number || ""}
                   onChange={(e) => setForm({ ...form, gst_number: e.target.value })}
                   className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--muted)" }}>Tax Rate (%)</label>
+                <label className="mb-1 block text-xs font-semibold" htmlFor="settings-tax-rate" style={{ color: "var(--muted)" }}>Tax Rate (%)</label>
                 <input
+                  id="settings-tax-rate"
                   type="number"
                   min={0}
                   max={100}
@@ -177,16 +184,18 @@ export default function Settings() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--muted)" }}>Currency</label>
+                <label className="mb-1 block text-xs font-semibold" htmlFor="settings-currency" style={{ color: "var(--muted)" }}>Currency</label>
                 <input
+                  id="settings-currency"
                   value={form.currency}
                   onChange={(e) => setForm({ ...form, currency: e.target.value })}
                   className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--muted)" }}>Invoice Prefix</label>
+                <label className="mb-1 block text-xs font-semibold" htmlFor="settings-invoice-prefix" style={{ color: "var(--muted)" }}>Invoice Prefix</label>
                 <input
+                  id="settings-invoice-prefix"
                   value={form.invoice_prefix}
                   onChange={(e) => setForm({ ...form, invoice_prefix: e.target.value })}
                   className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
@@ -199,8 +208,9 @@ export default function Settings() {
             <h2 className="text-base font-bold" style={{ color: "var(--ink)" }}>Preferences</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold" style={{ color: "var(--muted)" }}>Theme Preference</label>
+                <label className="mb-1 block text-xs font-semibold" htmlFor="settings-theme-preference" style={{ color: "var(--muted)" }}>Theme Preference</label>
                 <select
+                  id="settings-theme-preference"
                   value={form.theme_preference}
                   onChange={(e) => setForm({ ...form, theme_preference: e.target.value })}
                   className="w-full rounded-xl border px-3 py-2 text-sm" style={{ background: "var(--card)", color: "var(--ink)", borderColor: "var(--line)" }}
