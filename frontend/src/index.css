@@ -192,21 +192,13 @@ body {
   box-shadow: 0 4px 15px rgba(194,37,92,0.35);
 }
 
-.btn-purple::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(135deg, #D63C74 0%, #C2255C 100%);
-  opacity: 0;
-  transition: opacity 0.25s ease;
-}
-
 .btn-purple:hover {
+  background: linear-gradient(135deg, #D63C74 0%, #C2255C 100%);
   transform: translateY(-1px);
   box-shadow: 0 8px 25px rgba(194,37,92,0.45);
 }
-.btn-purple:hover::after { opacity: 1; }
 .btn-purple:active { transform: translateY(0); }
+.btn-purple:disabled { opacity: 0.75; cursor: not-allowed; }
 
 /* ─────────────────────────────────────────────
    ACCENT TEXT

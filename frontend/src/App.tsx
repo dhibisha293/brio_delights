@@ -2,7 +2,10 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import Layout from "./components/Layout";
+import ErrorBoundary from "./components/ErrorBoundary";
 import Dashboard from "./pages/Dashboard";
+import Login from "./pages/Login";
+import Admin from "./pages/Admin";
 
 const Pantry = lazy(() => import("./pages/Pantry"));
 const Recipes = lazy(() => import("./pages/Recipes"));
@@ -11,8 +14,6 @@ const Orders = lazy(() => import("./pages/Orders"));
 const Expenses = lazy(() => import("./pages/Expenses"));
 const Offers = lazy(() => import("./pages/Offers"));
 const Settings = lazy(() => import("./pages/Settings"));
-const Login = lazy(() => import("./pages/Login"));
-const Admin = lazy(() => import("./pages/Admin"));
 
 export default function App() {
   const { ready } = useAuth();
@@ -29,13 +30,14 @@ export default function App() {
   const isAdmin = (() => {
     try {
       const p = JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}");
-      return Boolean(p.is_admin);
+      return Boolean(p && typeof p === "object" && p.is_admin);
     } catch {
       return false;
     }
   })();
 
   return (
+    <ErrorBoundary>
     <Suspense
       fallback={
         <div className="flex min-h-screen items-center justify-center text-lav-800 dark:text-lav-200">
@@ -46,7 +48,7 @@ export default function App() {
       <Routes>
         {/* Public Routes */}
         <Route path="/login" element={<Login />} />
-        <Route path="/" element={<Navigate to={hasToken ? "/dashboard" : "/login"} replace />} />
+        <Route path="/" element={<Navigate to={hasToken ? (isAdmin ? "/admin" : "/dashboard") : "/login"} replace />} />
 
         {/* Authenticated Routes wrapped in Layout */}
         <Route element={hasToken ? <Layout /> : <Navigate to="/login" replace />}>
@@ -65,5 +67,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>
+    </ErrorBoundary>
   );
 }

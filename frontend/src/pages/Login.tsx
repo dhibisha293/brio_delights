@@ -1,10 +1,8 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Lock, Mail } from "lucide-react";
 import { loginUser, clearDataCaches } from "../api";
 
 export default function Login() {
-  const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -37,11 +35,9 @@ export default function Login() {
         const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
         if (icon) icon.href = res.logo_url;
       }
-      navigate(res.is_admin ? "/admin" : "/dashboard");
-      window.location.reload();
+      window.location.replace(res.is_admin ? "/admin" : "/dashboard");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid email or password.");
-    } finally {
       setLoading(false);
     }
   };

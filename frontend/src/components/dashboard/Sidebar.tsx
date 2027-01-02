@@ -5,7 +5,8 @@ export default function Sidebar() {
   const { user } = useAuth();
   let stored: { bakery_name?: string; logo_url?: string } = {};
   try {
-    stored = JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}");
+    const parsed = JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}");
+    stored = parsed && typeof parsed === "object" ? parsed : {};
   } catch {
     stored = {};
   }

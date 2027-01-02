@@ -15,7 +15,10 @@ export default function Admin() {
   const [bakeries, setBakeries] = useState<BakeryProfile[]>(() => {
     try {
       const raw = localStorage.getItem(ADMIN_CACHE_KEY);
-      return raw ? JSON.parse(raw) : [];
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((b): b is BakeryProfile => Boolean(b && typeof b === "object" && b.id))
+        : [];
     } catch {
       return [];
     }
@@ -46,9 +49,12 @@ export default function Admin() {
     setError(null);
     try {
       const data = await listAdminBakeries();
-      setBakeries(data);
+      const safe = Array.isArray(data)
+        ? data.filter((b): b is BakeryProfile => Boolean(b && typeof b === "object" && b.id))
+        : [];
+      setBakeries(safe);
       try {
-        localStorage.setItem(ADMIN_CACHE_KEY, JSON.stringify(data));
+        localStorage.setItem(ADMIN_CACHE_KEY, JSON.stringify(safe));
       } catch {
         // ignore quota
       }
@@ -232,30 +238,33 @@ export default function Admin() {
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {bakeries.map((b) => (
-            <div key={b.id} className="card flex items-center justify-between gap-4 p-5">
-              <div className="flex items-center gap-3">
+            <div key={b.id} className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+              <div className="flex items-center gap-3 min-w-0">
                 <img
                   src={b.logo_url || "/logo.jpg"}
-                  alt={b.bakery_name}
-                  className="h-12 w-12 rounded-full object-cover"
+                  alt={b.bakery_name || "Bakery"}
+                  onError={(e) => {
+                    e.currentTarget.src = "/logo.jpg";
+                  }}
+                  className="h-12 w-12 shrink-0 rounded-full object-cover"
                 />
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 font-bold" style={{ color: "var(--ink)" }}>
-                    {b.bakery_name}
-                    {b.is_admin && <Shield size={14} className="text-lav-600" />}
+                    <span className="truncate">{b.bakery_name}</span>
+                    {b.is_admin && <Shield size={14} className="shrink-0 text-lav-600" />}
                   </div>
-                  <div className="text-xs" style={{ color: "var(--muted)" }}>
+                  <div className="text-xs truncate" style={{ color: "var(--muted)" }}>
                     Owner: {b.display_name}
                   </div>
                   <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-0.5 text-xs" style={{ color: "var(--muted)" }}>
                     <span>Orders: <strong style={{ color: "var(--ink)" }}>{b.orders_count ?? 0}</strong></span>
-                    <span>Sales: <strong style={{ color: "var(--ink)" }}>₹{(b.total_sales ?? 0).toLocaleString("en-IN")}</strong></span>
-                    <span>Expenses: <strong style={{ color: "var(--ink)" }}>₹{(b.total_expenses ?? 0).toLocaleString("en-IN")}</strong></span>
-                    <span>Profit: <strong style={{ color: "var(--accent-ink)" }}>₹{(b.profit ?? 0).toLocaleString("en-IN")}</strong></span>
+                    <span>Sales: <strong style={{ color: "var(--ink)" }}>₹{Number(b.total_sales ?? 0).toLocaleString("en-IN")}</strong></span>
+                    <span>Expenses: <strong style={{ color: "var(--ink)" }}>₹{Number(b.total_expenses ?? 0).toLocaleString("en-IN")}</strong></span>
+                    <span>Profit: <strong style={{ color: "var(--accent-ink)" }}>₹{Number(b.profit ?? 0).toLocaleString("en-IN")}</strong></span>
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center justify-end gap-1.5 shrink-0 sm:justify-start">
                 <button
                   type="button"
                   onClick={() => openBakeryWorkspace(b)}

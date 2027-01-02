@@ -16,7 +16,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // The bakery profile saved at login (or by the admin bakery switch).
     let profile: Partial<User> & { user_id?: string } = {};
     try {
-      profile = JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}");
+      const parsed = JSON.parse(localStorage.getItem("brio_bakery_profile") || "{}");
+      profile = parsed && typeof parsed === "object" ? parsed : {};
     } catch {
       // ignore a corrupt profile
     }
